@@ -13,10 +13,15 @@ import (
 	"github.com/egoist/mygo/plugins/sqlite"
 )
 
-// DefaultMaxCopyBytes caps a SQLite database and its WAL copied for read-only inspection.
-const DefaultMaxCopyBytes = 512 << 20
+// DefaultMaxCopyBytes caps the byte-for-byte fallback copy size when
+// copy-on-write cloning is unavailable, preventing runaway temporary copies
+// from filling disk.
+const DefaultMaxCopyBytes = 4 << 30
 
-var errChanged = errors.New("sqliteruntime: database changed while copying")
+var (
+	errChanged = errors.New("sqliteruntime: database changed while copying")
+	cloneFn    = cloneFile
+)
 
 // FileState captures the size and modification times of a SQLite database and
 // its WAL; WALSize is -1 when no WAL file is present.
@@ -53,7 +58,9 @@ func StateOf(path string) (FileState, error) {
 
 // WithCopy copies the SQLite database at path and its -wal sidecar into a
 // private temporary directory, opens the copy read-only via SQLite, and passes
-// it to read. Live files owned by external CLIs are never opened or locked.
+// it to read. On filesystems supporting copy-on-write clones, copies are
+// cloned without extra disk usage or counting toward maxBytes. Live files
+// owned by external CLIs are never opened or locked.
 func WithCopy(ctx context.Context, path string, maxBytes int64, read func(db *sqlite.DB, copyPath string) error) (FileState, error) {
 	if maxBytes <= 0 {
 		maxBytes = DefaultMaxCopyBytes
@@ -68,9 +75,6 @@ func WithCopy(ctx context.Context, path string, maxBytes int64, read func(db *sq
 		before, err := StateOf(path)
 		if err != nil {
 			return FileState{}, err
-		}
-		if before.DBSize+max(0, before.WALSize) > maxBytes {
-			return FileState{}, fmt.Errorf("sqliteruntime: %s is too large", filepath.Base(path))
 		}
 		dir, err := os.MkdirTemp("", "quosparr-sqlite-")
 		if err != nil {
@@ -88,11 +92,13 @@ func WithCopy(ctx context.Context, path string, maxBytes int64, read func(db *sq
 
 func copyAndRead(ctx context.Context, path, dir string, maxBytes int64, before FileState, read func(db *sqlite.DB, copyPath string) error) (FileState, error) {
 	copyPath := filepath.Join(dir, "copy.db")
-	if err := copyFile(path, copyPath, maxBytes); err != nil {
+	base := filepath.Base(path)
+	var copied int64
+	if err := cloneOrCopy(path, copyPath, before.DBSize, base, &copied, maxBytes, false); err != nil {
 		return FileState{}, err
 	}
 	if before.WALSize >= 0 {
-		if err := copyFile(path+"-wal", copyPath+"-wal", maxBytes); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := cloneOrCopy(path+"-wal", copyPath+"-wal", before.WALSize, base, &copied, maxBytes, true); err != nil {
 			return FileState{}, err
 		}
 	}
@@ -112,6 +118,28 @@ func copyAndRead(ctx context.Context, path, dir string, maxBytes int64, before F
 		err = closeErr
 	}
 	return after, err
+}
+
+func cloneOrCopy(from, to string, size int64, base string, copied *int64, maxBytes int64, ignoreNotExist bool) error {
+	err := cloneFn(from, to)
+	if err == nil {
+		return nil
+	}
+	_ = os.Remove(to)
+	if ignoreNotExist && errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if size > maxBytes-*copied {
+		return fmt.Errorf("sqliteruntime: %s is too large", base)
+	}
+	if err := copyFile(from, to, maxBytes-*copied); err != nil {
+		if ignoreNotExist && errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	*copied += size
+	return nil
 }
 
 func copyFile(from, to string, maxBytes int64) error {
