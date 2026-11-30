@@ -21,20 +21,21 @@ class ForkMergeTests(unittest.TestCase):
         (self.repo / 'Scripts').mkdir()
         for name in ('fork-merge.sh', 'fork-sync-config.py'):
             shutil.copyfile(ROOT / 'Scripts' / name, self.repo / 'Scripts' / name)
-        self.config('1.8.2', 'upstream')
+        self.config('1.8.2', 'upstream', build=150)
         (self.repo / 'source.go').write_text('base\n')
         self.commit()
         self.git('branch', 'upstream')
-        self.config('1.8.2-fork.2', 'fork')
+        self.config('1.8.2-fork.2', 'fork', build=155)
         self.commit()
         self.before = self.git('rev-parse', 'HEAD').strip()
 
     def git(self, *args):
         return subprocess.check_output(['git', *args], cwd=self.repo, text=True, stderr=subprocess.STDOUT)
 
-    def config(self, version, identity):
+    def config(self, version, identity, build):
         (self.repo / 'mygo.json').write_text(json.dumps({
             'version': version, 'updates': {'github': identity, 'publicKey': identity},
+            'macos': {'infoPlist': {'CFBundleVersion': str(build)}},
             'upstreamField': version,
         }, indent=2) + '\n')
 
@@ -48,13 +49,14 @@ class ForkMergeTests(unittest.TestCase):
 
     def test_version_conflict_preserves_identity_and_upstream_fields(self):
         self.git('checkout', 'upstream')
-        self.config('1.9.1', 'upstream')
+        self.config('1.9.1', 'upstream', build=154)
         self.commit()
         self.git('checkout', 'main')
         result = self.merge()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         data = json.loads((self.repo / 'mygo.json').read_text())
         self.assertEqual(data['version'], '1.9.1-fork.1')
+        self.assertEqual(data['macos']['infoPlist']['CFBundleVersion'], '156')
         self.assertEqual(data['updates'], {'github': 'fork', 'publicKey': 'fork'})
         self.assertEqual(data['upstreamField'], '1.9.1')
         self.assertEqual(len(self.git('rev-list', '--parents', '-n', '1', 'HEAD').split()), 3)
@@ -84,11 +86,13 @@ class ForkMergeTests(unittest.TestCase):
         self.commit()
         self.git('checkout', 'main')
         self.assertEqual(self.merge().returncode, 0)
-        self.assertEqual(json.loads((self.repo / 'mygo.json').read_text())['version'], '1.8.2-fork.2')
+        data = json.loads((self.repo / 'mygo.json').read_text())
+        self.assertEqual(data['version'], '1.8.2-fork.2')
+        self.assertEqual(data['macos']['infoPlist']['CFBundleVersion'], '155')
 
     def test_prerelease_aborts_merge(self):
         self.git('checkout', 'upstream')
-        self.config('1.9.1-beta.1', 'upstream')
+        self.config('1.9.1-beta.1', 'upstream', build=154)
         self.commit()
         self.git('checkout', 'main')
         self.assertNotEqual(self.merge().returncode, 0)

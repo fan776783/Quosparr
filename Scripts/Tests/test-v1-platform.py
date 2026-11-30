@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 import importlib.util
 import io
+import json
 import os
 import pathlib
+import shutil
 import struct
 import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -110,6 +113,61 @@ class PlatformPackages(unittest.TestCase):
             self.assertIn('goos == "windows" && l.Name == "mygo-sqlite3"', (cli / "cmd/mygo/natives.go").read_text())
             for directory in [cli, *(path for path in cli.rglob("*") if path.is_dir())]:
                 self.assertTrue(directory.stat().st_mode & 0o200, f"build directory cannot be cleaned: {directory}")
+
+    def test_windows_packaging_downloads_mygo_before_resolving_module_dir(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            scripts = root / "Scripts"
+            scripts.mkdir()
+            for name in ("package-v1-platform.sh", "stage-v1-config.py", "prepare-windows-sqlite.py", "fork_release_config.py"):
+                shutil.copyfile(ROOT / "Scripts" / name, scripts / name)
+            shutil.copyfile(ROOT / "mygo.json", root / "mygo.json")
+
+            fakebin = root / "bin"
+            fakebin.mkdir()
+            module = root / "module-cache/github.com/egoist/mygo@v0.7.4"
+            (fakebin / "go").write_text(f"#!{sys.executable}\n" + """import json, os, pathlib, sys
+args = sys.argv[1:]
+with open(os.environ["GO_CALLS"], "a") as output:
+    output.write(json.dumps(args) + "\\n")
+if args == ["list", "-m", "-f", "{{.Version}}", "github.com/egoist/mygo"]:
+    print("v0.7.4")
+elif args == ["mod", "download", "github.com/egoist/mygo"]:
+    pathlib.Path(os.environ["MYGO_FIXTURE_MODULE"]).mkdir(parents=True, exist_ok=True)
+elif args == ["list", "-m", "-f", "{{.Dir}}", "github.com/egoist/mygo"]:
+    if pathlib.Path(os.environ["MYGO_FIXTURE_MODULE"]).exists():
+        print(os.environ["MYGO_FIXTURE_MODULE"])
+    else:
+        print("")
+else:
+    raise SystemExit(42)
+""")
+            (fakebin / "python3").write_text(f"#!{sys.executable}\n" + """import json, os, sys
+args = sys.argv[1:]
+with open(os.environ["PYTHON_CALLS"], "a") as output:
+    output.write(json.dumps(args) + "\\n")
+if args and args[0].endswith("prepare-windows-sqlite.py"):
+    raise SystemExit(42)
+os.execv(sys.executable, [sys.executable] + args)
+""")
+            for name in ("go", "python3"):
+                (fakebin / name).chmod(0o755)
+
+            env = dict(os.environ, PATH=str(fakebin) + os.pathsep + os.environ["PATH"],
+                       V1_DEVELOPMENT_PACKAGE="1", GOCACHE=str(root / "go-cache"), V1_BUILD_DIR=str(root / "build"),
+                       GO_CALLS=str(root / "go-calls.jsonl"), PYTHON_CALLS=str(root / "python-calls.jsonl"),
+                       MYGO_FIXTURE_MODULE=str(module), BASH_ENV="/dev/null")
+            result = subprocess.run(["bash", str(scripts / "package-v1-platform.sh"), "windows/amd64"],
+                                    cwd=root, env=env, capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 42, result.stdout + result.stderr)
+            go_calls = [json.loads(line) for line in (root / "go-calls.jsonl").read_text().splitlines()]
+            python_calls = [json.loads(line) for line in (root / "python-calls.jsonl").read_text().splitlines()]
+            download = ["mod", "download", "github.com/egoist/mygo"]
+            directory = ["list", "-m", "-f", "{{.Dir}}", "github.com/egoist/mygo"]
+            self.assertIn(download, go_calls)
+            self.assertLess(go_calls.index(download), go_calls.index(directory))
+            prepare = next(call for call in python_calls if call[0].endswith("prepare-windows-sqlite.py"))
+            self.assertEqual(prepare[1], str(module))
 
     def test_windows_installer_must_be_pe(self):
         with tempfile.TemporaryDirectory() as temporary:

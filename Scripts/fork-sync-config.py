@@ -24,6 +24,16 @@ elif "-" in upstream["version"]:
     raise SystemExit("upstream prerelease versions are not synced: " + upstream["version"])
 else:
     config["version"] = upstream["version"] + "-fork.1"
+
+def build_number(config):
+    return int(config.get("macos", {}).get("infoPlist", {}).get("CFBundleVersion", "0"))
+
+plist = config.get("macos", {}).get("infoPlist", {})
+if "CFBundleVersion" in plist:
+    fork_build = build_number(fork)
+    upstream_build = build_number(config)
+    minimum = fork_build if upstream["version"] == base else fork_build + 1
+    plist["CFBundleVersion"] = str(max(upstream_build, minimum))
 config["updates"]["publicKey"] = fork["updates"]["publicKey"]
 config["updates"]["github"] = fork["updates"]["github"]
 path.write_text(json.dumps(config, indent=2, ensure_ascii=False) + "\n")

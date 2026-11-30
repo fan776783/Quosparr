@@ -23,7 +23,10 @@ if [[ "$DEVELOPMENT" == 1 ]]; then
   export GOFLAGS="${GOFLAGS:+$GOFLAGS }-tags=quosparr_dev_package"
 fi
 if [[ "$TARGET" == windows/* ]]; then
+  # go list -m does not download missing modules, so .Dir is empty in clean CI caches.
+  go mod download github.com/egoist/mygo
   MYGO_MODULE="$(go list -m -f '{{.Dir}}' github.com/egoist/mygo)"
+  [[ -n "$MYGO_MODULE" ]] || { printf 'Unable to resolve github.com/egoist/mygo module directory\n' >&2; exit 1; }
   python3 "$ROOT/Scripts/prepare-windows-sqlite.py" "$MYGO_MODULE" "$CONFIG_STAGE"
   go -C "$CONFIG_STAGE/mygo-cli" run -mod=readonly ./cmd/mygo build -platform "$TARGET" -o "$WORK" "$CONFIG_STAGE"
 else
