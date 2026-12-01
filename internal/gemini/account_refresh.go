@@ -7,8 +7,8 @@ import (
 )
 
 // Refresh follows the official login and reads the quota of the targeted
-// accounts under the read policy (see quotaGate). Per-account failures are
-// in the outcomes.
+// accounts. Only RefreshScheduled honors the account's rate-limit backoff.
+// Per-account failures are in the outcomes.
 func (m *Module) Refresh(ctx context.Context, target RefreshTarget) RefreshReport {
 	started := m.now()
 	if err := m.acquire(ctx); err != nil {
@@ -24,7 +24,7 @@ func (m *Module) Refresh(ctx context.Context, target RefreshTarget) RefreshRepor
 			if ctx.Err() != nil {
 				break
 			}
-			outcomes = append(outcomes, m.refreshAccount(ctx, id))
+			outcomes = append(outcomes, m.refreshAccount(ctx, id, target.Kind))
 		}
 	}
 	return RefreshReport{Target: target, Outcomes: outcomes, StartedAt: started, FinishedAt: m.now()}
@@ -42,25 +42,26 @@ func (m *Module) Sync(ctx context.Context) error {
 
 func refreshAccountIDs(target RefreshTarget, state AccountState) []string {
 	switch target.Kind {
-	case RefreshCurrent:
+	case RefreshCurrent, RefreshScheduled:
 		if state.CurrentAccountID != "" {
 			return []string{state.CurrentAccountID}
 		}
 		return nil
 	case RefreshAccount:
 		return []string{target.ID}
-	}
-	// "All" reads only the current account: reading every account in one
-	// burst is the pattern most likely to get them flagged.
-	if state.CurrentAccountID != "" {
-		return []string{state.CurrentAccountID}
+	case RefreshAll:
+		ids := make([]string, 0, len(state.Accounts))
+		for _, account := range state.Accounts {
+			ids = append(ids, account.ID)
+		}
+		return ids
 	}
 	return nil
 }
 
 func refreshFailureAccountID(target RefreshTarget) string {
 	switch target.Kind {
-	case RefreshCurrent:
+	case RefreshCurrent, RefreshScheduled:
 		return "current"
 	case RefreshAccount:
 		return target.ID
@@ -76,7 +77,7 @@ func (m *Module) quota() QuotaFunc {
 	return client.Fetch
 }
 
-func (m *Module) refreshAccount(ctx context.Context, id string) RefreshOutcome {
+func (m *Module) refreshAccount(ctx context.Context, id string, target RefreshTargetKind) RefreshOutcome {
 	index, err := m.Store.LoadIndex()
 	if err != nil {
 		return RefreshOutcome{AccountID: id, Err: err}
@@ -86,10 +87,12 @@ func (m *Module) refreshAccount(ctx context.Context, id string) RefreshOutcome {
 		return RefreshOutcome{AccountID: id, Err: &AccountNotFoundError{ID: id}}
 	}
 	retained := len(account.CachedQuota) > 0
-	if err := m.quotaGate(ctx, account); err != nil {
-		return RefreshOutcome{AccountID: id, Err: err, RetainedStaleSnapshot: retained}
+	if target == RefreshScheduled {
+		if wait := m.throttle.Wait(id, m.now()); wait > 0 {
+			err := &RateLimitedError{RetryAfter: wait, HasRetryAfter: true}
+			return RefreshOutcome{AccountID: id, Err: err, RetainedStaleSnapshot: retained}
+		}
 	}
-	m.throttle.Attempted(id, m.now())
 	snapshot, err := m.readQuota(ctx, id, id == index.CurrentAccountID)
 	if err != nil {
 		return m.refreshFailure(ctx, id, err, retained)
@@ -106,35 +109,6 @@ func (m *Module) refreshAccount(ctx context.Context, id string) RefreshOutcome {
 	}
 	m.throttle.Succeeded(id)
 	return RefreshOutcome{AccountID: id, Snapshot: raw}
-}
-
-// quotaGate is the read policy, checked before any request: reads are on,
-// QuotaMinInterval has passed since the account's last attempt and its last
-// stored reading, no 429 backoff holds, and an Antigravity client is
-// running. A refused read stores no error and keeps the cached reading.
-func (m *Module) quotaGate(ctx context.Context, account ManagedAccount) error {
-	if m.QuotaEnabled == nil || !m.QuotaEnabled() {
-		return ErrQuotaDisabled
-	}
-	now := m.now()
-	if wait := m.throttle.Wait(account.ID, now); wait > 0 {
-		return &RateLimitedError{RetryAfter: wait, HasRetryAfter: true}
-	}
-	wait := m.throttle.Cooldown(account.ID, now)
-	if account.LastQuotaAt != nil {
-		wait = max(wait, account.LastQuotaAt.Add(QuotaMinInterval).Sub(now))
-	}
-	if wait = min(wait, QuotaMinInterval); wait > 0 {
-		return &QuotaCooldownError{RetryAfter: wait}
-	}
-	pids, err := m.runningPIDs(ctx)
-	if err != nil {
-		return err
-	}
-	if len(pids) == 0 {
-		return ErrClientNotRunning
-	}
-	return nil
 }
 
 // readQuota reads the account with a fresh access token; a 401 forces one

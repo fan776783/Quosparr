@@ -15,9 +15,9 @@ type forkGemini struct{}
 func (*forkGemini) State(time.Time) GeminiState {
 	return GeminiState{Availability: GeminiReady, Meters: []Meter{{Source: SourceStandard, WindowMinutes: FiveHourMinutes, RemainingPercent: 67}}}
 }
-func (*forkGemini) Refresh(context.Context, bool) error { return nil }
-func (*forkGemini) RefreshLocal(context.Context) error  { return nil }
-func (*forkGemini) SetOnChange(func())                  {}
+func (*forkGemini) Refresh(context.Context, GeminiRefreshMode) error { return nil }
+func (*forkGemini) RefreshLocal(context.Context) error               { return nil }
+func (*forkGemini) SetOnChange(func())                               {}
 
 // Shared wiring must retain both the upstream provider and the fork's
 // quota-only providers when their adjacent initialization blocks change.
