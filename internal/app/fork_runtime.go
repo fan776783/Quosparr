@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/licoy/quosparr/internal/cachehit"
 	"github.com/licoy/quosparr/internal/l10n"
 	"github.com/licoy/quosparr/internal/pricing"
@@ -217,6 +218,13 @@ func refreshForkSection(s *runway.Service, sec runway.Section) bool {
 		return false
 	}
 	return true
+}
+
+// renderForkAccountsPage renders a fork provider's accounts page and reports
+// whether it handled the selected tab.
+func renderForkAccountsPage(c *ui.Context, u *settingsUI, f *accountForm, rt *liveApp) bool {
+	return renderCopilotAccountsPage(c, u, f, rt) || renderCursorAccountsPage(c, u, f, rt) ||
+		renderQuotaOnlyAccountsPage(c, u, f, rt)
 }
 
 func forkStatusBarSample(l l10n.Localizer, now time.Time) runway.ForkSnapshot {

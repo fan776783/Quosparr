@@ -10,7 +10,9 @@ import (
 	"github.com/licoy/quosparr/internal/store"
 )
 
-type forkGemini struct{}
+// forkGemini embeds the upstream interface so methods upstream adds later do
+// not break compilation; only the methods this test exercises are defined.
+type forkGemini struct{ GeminiProvider }
 
 func (*forkGemini) State(time.Time) GeminiState {
 	return GeminiState{Availability: GeminiReady, Meters: []Meter{{Source: SourceStandard, WindowMinutes: FiveHourMinutes, RemainingPercent: 67}}}

@@ -248,6 +248,7 @@ func New(o Options) *Service {
 		s.pricingVersion = o.PricingVersion()
 	}
 	s.bootstrap()
+	s.initForkProviders()
 	if o.Grok != nil {
 		o.Grok.SetOnChange(s.publish)
 	}
@@ -260,7 +261,6 @@ func New(o Options) *Service {
 	if o.ResetToday != nil {
 		o.ResetToday.SetOnChange(s.publish)
 	}
-	s.initForkProviders()
 	if o.GeminiResetToday != nil {
 		o.GeminiResetToday.SetOnChange(s.publish)
 	}
@@ -539,10 +539,6 @@ func (s *Service) SetPreferences(p store.Preferences) {
 			s.refreshClaudeLocal()
 		case store.ProviderGemini:
 			s.refreshGeminiLocal()
-		case store.ProviderDroid, store.ProviderDevin:
-			if costOn || speedOn {
-				s.RefreshQuotaOnlyLocal(p.SelectedProvider)
-			}
 		}
 	}
 	if reportOn {

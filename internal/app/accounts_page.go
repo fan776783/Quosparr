@@ -36,13 +36,7 @@ func renderAccountsPage(c *ui.Context, u *settingsUI) {
 		ui.Text(c, l.Text(l10n.KeyNotLoaded)).FontSize(12).TextColor(c.Theme().TextMuted)
 		return
 	}
-	if renderCopilotAccountsPage(c, u, f, rt) {
-		return
-	}
-	if renderCursorAccountsPage(c, u, f, rt) {
-		return
-	}
-	if renderQuotaOnlyAccountsPage(c, u, f, rt) {
+	if renderForkAccountsPage(c, u, f, rt) {
 		return
 	}
 	switch f.kind {

@@ -82,6 +82,11 @@ func (s *Service) refreshForkPreferences(old, next store.Preferences, before, af
 	if !before.devin && after.devin {
 		s.RefreshQuotaOnly(store.ProviderDevin, false)
 	}
+	costOn := next.ShowsCostSummary && !old.ShowsCostSummary
+	speedOn := next.ShowsSpeedAnalysis && !old.ShowsSpeedAnalysis
+	if (next.SelectedProvider == store.ProviderDroid || next.SelectedProvider == store.ProviderDevin) && (costOn || speedOn) {
+		s.RefreshQuotaOnlyLocal(next.SelectedProvider)
+	}
 }
 
 func (s *Service) refreshForkQuota(ctx context.Context, wanted forkQuotaWanted) {
@@ -101,6 +106,13 @@ func (s *Service) refreshForkQuota(ctx context.Context, wanted forkQuotaWanted) 
 }
 
 func (s *Service) refreshForkQuotaSection() {
+	// A running full refresh already covers the fork providers.
+	s.mu.Lock()
+	busy := s.allBusy
+	s.mu.Unlock()
+	if busy {
+		return
+	}
 	// Preserve RefreshQuota's existing Cursor-only background refresh. Copilot
 	// has its own explicit section action and the scheduled full refresh.
 	s.RefreshCursor(false)

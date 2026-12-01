@@ -49,6 +49,8 @@ bash Scripts/fork-release.sh
 
 - `AGENTS.md` 与所有 `README*.md` 完全跟随上游，不加入 fork 内容或入口提示；Cursor 的七语言功能、隐私和验收说明只保留在 fork 独有的 `docs/fork-cursor.md`。
 - Cursor / Copilot 的生命周期和界面动作放在 `internal/app/fork_runtime.go`，图标放在 `fork_icons.go`；共享运行时保留固定调用点。`internal/runway/fork_providers.go` 集中配置、快照、偏好刷新与重置调度，避免在上游供应商字段组和分支中逐项接线。
+- 共享文件里的 fork 调用点放在上游长期不变的语句旁，例如函数开头、`s.bootstrap()` 之后、供应商序列的第一项之前；不要追加在最后一个供应商的块之后，也不要放进上游 `switch` 的末尾分支。上游新增供应商时通常在序列末尾追加，紧邻的 fork 行会因相邻改动而冲突。依赖锁或忙碌状态的判断放进 fork 函数内部，不在共享函数中另开分支。
+- fork 测试替身实现上游接口时嵌入该接口，只定义测试实际调用的方法；上游新增方法不再导致编译失败，修改已用方法的签名仍需同步。
 - 上游 `ci.yml` 跟随上游；`fork-ci.yml` 通过 `Scripts/check-fork.sh` 运行六平台交叉编译和 `test-fork-*.py`。Fork Sync 的完整发布前检查继续覆盖共享 Go / 发布检查及 fork 专项检查。公共 workflow 测试排除 `fork-*.yml`，由 `test-fork-workflows.py` 单独验证其权限与发布门禁。
 - 不对 README、AGENTS.md 或业务代码配置全局 ours/theirs 策略；上游的新功能与 Cursor 功能必须同时保留。版本、更新仓库与公钥由配置叠加脚本明确维护。
 - `python3 Scripts/Tests/test-fork-merge.py` 使用临时 Git 仓库验证版本冲突、源码冲突回滚、配置保留与重复同步。

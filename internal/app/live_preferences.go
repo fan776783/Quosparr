@@ -154,6 +154,7 @@ func (rt *liveApp) applyPreferences(p store.Preferences) {
 	if rt.pricing != nil {
 		rt.pricing.configure(p)
 	}
+	rt.setForkPreferences(p)
 	rt.grok.setPreferences(p, rt.langs)
 	if rt.claudeB != nil {
 		rt.claudeB.setPreferences(p, rt.langs)
@@ -162,7 +163,6 @@ func (rt *liveApp) applyPreferences(p store.Preferences) {
 		rt.geminiB.setPreferences(p, rt.langs)
 	}
 	rt.reset.setPreferences(p, rt.langs)
-	rt.setForkPreferences(p)
 	if rt.geminiReset != nil {
 		rt.geminiReset.setPreferences(p, rt.langs)
 	}

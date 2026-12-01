@@ -639,6 +639,7 @@ func (s *Service) startFull(policy usage.RefreshPolicy, widgets bool, trigger fu
 				s.mu.Unlock()
 			}
 		}
+		s.refreshForkQuota(ctx, forkQuota)
 		if g := s.opts.Grok; g != nil {
 			if wantsGrok {
 				report(g.Refresh(ctx), showsGrok)
@@ -663,7 +664,6 @@ func (s *Service) startFull(policy usage.RefreshPolicy, widgets bool, trigger fu
 				report(g.RefreshLocal(ctx), showsGemini)
 			}
 		}
-		s.refreshForkQuota(ctx, forkQuota)
 		s.refreshNow(ctx, policy, local)
 		cancel()
 		s.finishFull(id)
@@ -1124,6 +1124,7 @@ func (s *Service) applyEstimateLocked(q codexapi.QuotaSnapshot, daily usage.Summ
 // away for Codex. A full refresh already running stands in for other
 // providers, and Gemini's manual read can still run.
 func (s *Service) RefreshQuota() <-chan struct{} {
+	s.refreshForkQuotaSection()
 	s.mu.Lock()
 	busy := s.allBusy
 	if !busy {
@@ -1148,7 +1149,6 @@ func (s *Service) RefreshQuota() <-chan struct{} {
 	if wantsClaude {
 		s.refreshClaude(true)
 	}
-	s.refreshForkQuotaSection()
 	return s.runAccountScoped(func(ctx context.Context) {
 		s.refreshQuotaNow(ctx)
 		if geminiDone != nil {
