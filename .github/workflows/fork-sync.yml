@@ -23,8 +23,43 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  sync:
+  # macOS arm64 runners are often unavailable; only claim one when there is
+  # an upstream merge or an unreleased version to build.
+  plan:
     if: github.repository == 'fan776783/Quosparr'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      needed: ${{ steps.plan.outputs.needed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Check pending sync work
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WINDOWS_ONLY: ${{ inputs.windows_only }}
+        run: |
+          version="$(python3 -c 'import json; print(json.load(open("mygo.json"))["version"])')"
+          needed=false
+          if [[ "$WINDOWS_ONLY" == true ]]; then
+            echo "Only adding Windows x64 assets to existing v$version" >> "$GITHUB_STEP_SUMMARY"
+          else
+            git remote add upstream https://github.com/Licoy/Quosparr.git
+            git fetch --no-tags upstream main
+            git merge-base --is-ancestor upstream/main HEAD || needed=true
+            # A failed lookup also schedules the macOS job, which checks again.
+            gh release view "v$version" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || needed=true
+            echo "Version $version, macOS sync needed: $needed" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          printf 'version=%s\nneeded=%s\n' "$version" "$needed" >> "$GITHUB_OUTPUT"
+
+  sync:
+    needs: plan
+    if: github.repository == 'fan776783/Quosparr' && needs.plan.outputs.needed == 'true'
     permissions:
       contents: write
     runs-on: macos-26
@@ -40,14 +75,7 @@ jobs:
         id: merge
         env:
           GH_TOKEN: ${{ github.token }}
-          WINDOWS_ONLY: ${{ inputs.windows_only }}
         run: |
-          version="$(python3 -c 'import json; print(json.load(open("mygo.json"))["version"])')"
-          if [[ "$WINDOWS_ONLY" == true ]]; then
-            printf 'version=%s\nchanged=false\nrelease=false\n' "$version" >> "$GITHUB_OUTPUT"
-            echo "Only adding Windows x64 assets to existing v$version" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git remote add upstream https://github.com/Licoy/Quosparr.git
@@ -101,8 +129,12 @@ jobs:
             bash Scripts/fork-release.sh
 
   windows-release:
-    needs: sync
-    if: github.repository == 'fan776783/Quosparr'
+    needs: [plan, sync]
+    # Also runs when the macOS job was skipped because nothing was pending.
+    if: >-
+      always() && github.repository == 'fan776783/Quosparr' &&
+      needs.plan.result == 'success' &&
+      (needs.sync.result == 'success' || needs.sync.result == 'skipped')
     permissions:
       contents: write
     runs-on: windows-latest
@@ -111,7 +143,7 @@ jobs:
       run:
         shell: bash
     env:
-      FORK_VERSION: ${{ needs.sync.outputs.version }}
+      FORK_VERSION: ${{ needs.sync.outputs.version || needs.plan.outputs.version }}
       # Git Bash must not reinterpret base64 signing keys as filesystem paths.
       MSYS2_ENV_CONV_EXCL: MYGO_UPDATE_PRIVATE_KEY;MYGO_UPDATER_PRIVATE_KEY
     steps:
@@ -143,7 +175,7 @@ jobs:
       - uses: actions/checkout@v7
         if: steps.assets.outputs.needed == 'true'
         with:
-          ref: refs/tags/v${{ needs.sync.outputs.version }}
+          ref: refs/tags/v${{ env.FORK_VERSION }}
       - uses: actions/setup-go@v6
         if: steps.assets.outputs.needed == 'true'
         with:

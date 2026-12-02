@@ -33,10 +33,11 @@ class ForkWorkflowTests(unittest.TestCase):
                 publishing = (name, job_id) in allowed
                 self.assertEqual(job.get("permissions", {}).get("contents") == "write", publishing)
                 if publishing:
-                    self.assertEqual(job["if"], "github.repository == 'fan776783/Quosparr'")
+                    self.assertIn("github.repository == 'fan776783/Quosparr'", job["if"])
                 else:
                     for step in job.get("steps", []):
-                        self.assertNotIn("gh release", step.get("run", ""))
+                        for command in ("create", "upload", "edit", "delete"):
+                            self.assertNotIn("gh release " + command, step.get("run", ""))
                 for step in job.get("steps", []):
                     self.assertNotIn("gh release edit", step.get("run", ""))
                     self.assertNotIn("gh release create v1-beta", step.get("run", ""))
@@ -116,22 +117,47 @@ class ForkWorkflowTests(unittest.TestCase):
         self.assertEqual(result.returncode, 23)
         self.assertEqual(output, "")
 
-    def test_windows_only_dispatch_does_not_merge_or_publish_macos(self):
-        steps = self.workflows["fork-sync.yml"]["jobs"]["sync"]["steps"]
-        script = next(s["run"] for s in steps if s.get("id") == "merge")
-        with tempfile.TemporaryDirectory(prefix="quosparr-windows-only-") as temporary:
+    def invoke_plan(self, *, windows_only="", ancestor_exit=0, release_exit=0):
+        steps = self.workflows["fork-sync.yml"]["jobs"]["plan"]["steps"]
+        script = next(s["run"] for s in steps if s.get("id") == "plan")
+        with tempfile.TemporaryDirectory(prefix="quosparr-fork-plan-") as temporary:
             root = pathlib.Path(temporary)
             (root / "mygo.json").write_text(json.dumps(dict(version="1.8.2-fork.1")))
-            git = root / "git"
-            git.write_text("#!/bin/sh\nexit 97\n")
-            git.chmod(0o755)
-            output = root / "output"
-            env = dict(os.environ, PATH=str(root) + os.pathsep + os.environ["PATH"], WINDOWS_ONLY="true",
-                       GITHUB_OUTPUT=str(output), GITHUB_STEP_SUMMARY=str(root / "summary"), BASH_ENV="/dev/null")
+            capture, output = root / "calls.jsonl", root / "output"
+            for program, code in (("git", f"1 if sys.argv[1] == 'merge-base' and {ancestor_exit} else 0"),
+                                  ("gh", str(release_exit))):
+                recorder = root / program
+                recorder.write_text(
+                    "#!/usr/bin/env python3\nimport json, os, sys\n"
+                    "with open(os.environ['PLAN_CAPTURE'], 'a') as log:\n"
+                    f"    log.write(json.dumps([{program!r}] + sys.argv[1:]) + '\\n')\n"
+                    f"sys.exit({code})\n")
+                recorder.chmod(0o755)
+            env = dict(os.environ, PATH=str(root) + os.pathsep + os.environ["PATH"], WINDOWS_ONLY=windows_only,
+                       PLAN_CAPTURE=str(capture), GITHUB_OUTPUT=str(output), GITHUB_STEP_SUMMARY=str(root / "summary"),
+                       GH_TOKEN="offline-command-recorder", GITHUB_REPOSITORY="fan776783/Quosparr", BASH_ENV="/dev/null")
             result = subprocess.run(["bash", "--noprofile", "--norc", "-euo", "pipefail", "-c", script],
                                     cwd=root, env=env, capture_output=True, text=True, timeout=10)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(output.read_text(), "version=1.8.2-fork.1\nchanged=false\nrelease=false\n")
+            calls = [json.loads(line) for line in capture.read_text().splitlines()] if capture.exists() else []
+            return result, calls, output.read_text() if output.exists() else ""
+
+    def test_windows_only_dispatch_does_not_merge_or_publish_macos(self):
+        result, calls, output = self.invoke_plan(windows_only="true")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls, [])
+        self.assertEqual(output, "version=1.8.2-fork.1\nneeded=false\n")
+
+    def test_macos_sync_only_runs_for_pending_merge_or_release(self):
+        for ancestor_exit, release_exit, needed in ((0, 0, "false"), (1, 0, "true"), (0, 1, "true")):
+            with self.subTest(ancestor_exit=ancestor_exit, release_exit=release_exit):
+                result, calls, output = self.invoke_plan(ancestor_exit=ancestor_exit, release_exit=release_exit)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(output, f"version=1.8.2-fork.1\nneeded={needed}\n")
+                self.assertIn(["gh", "release", "view", "v1.8.2-fork.1", "-R", "fan776783/Quosparr"], calls)
+        jobs = self.workflows["fork-sync.yml"]["jobs"]
+        self.assertEqual(jobs["plan"]["runs-on"], "ubuntu-latest")
+        self.assertEqual(jobs["sync"]["needs"], "plan")
+        self.assertIn("needs.plan.outputs.needed == 'true'", jobs["sync"]["if"])
 
     def test_windows_upload_verifies_before_publishing_manifest_last(self):
         result, calls, _ = self.invoke_windows_release("Upload Windows release assets")
@@ -161,12 +187,15 @@ class ForkWorkflowTests(unittest.TestCase):
     def test_windows_release_builds_tag_and_requires_native_verification(self):
         jobs = self.workflows["fork-sync.yml"]["jobs"]
         job = jobs["windows-release"]
-        self.assertEqual(job["needs"], "sync")
+        self.assertEqual(job["needs"], ["plan", "sync"])
         self.assertEqual(job["runs-on"], "windows-latest")
+        self.assertIn("needs.sync.result == 'skipped'", job["if"])
         self.assertEqual(jobs["sync"]["outputs"]["version"], "${{ steps.merge.outputs.version }}")
+        self.assertEqual(job["env"]["FORK_VERSION"],
+                         "${{ needs.sync.outputs.version || needs.plan.outputs.version }}")
         steps = job["steps"]
         checkout = next(s for s in steps if s.get("uses", "").startswith("actions/checkout@"))
-        self.assertEqual(checkout["with"]["ref"], "refs/tags/v${{ needs.sync.outputs.version }}")
+        self.assertEqual(checkout["with"]["ref"], "refs/tags/v${{ env.FORK_VERSION }}")
         package = next(s for s in steps if s.get("name") == "Package signed Windows x64")
         self.assertEqual(package["env"]["V1_DEVELOPMENT_PACKAGE"], "0")
         self.assertEqual(package["env"]["MYGO_UPDATE_PRIVATE_KEY"], "${{ secrets.FORK_UPDATE_PRIVATE_KEY }}")
