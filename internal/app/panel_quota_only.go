@@ -94,11 +94,14 @@ func panelQuotaOnly(c *ui.Context, l l10n.Localizer, prefs store.Preferences, sn
 			now := time.Now()
 			for i, m := range q.Meters {
 				mc := c.Key(string(p) + "-" + m.Title)
-				if p == store.ProviderDroid && i > 0 {
+				switch {
+				case i == 0:
+					quotaRow(mc, l, m, now, false, quotaView{reset: rs, mode: prefs.QuotaDisplayMode})
+				case p == store.ProviderDroid:
 					slimMeterRow(mc, l, m, now, &rs)
-					continue
+				default:
+					slimMeterRow(mc, l, m, now, nil)
 				}
-				grokMeterRow(mc, l, m, i == 0, now, rs)
 			}
 			if prefs.ShowsCostSummary {
 				for _, line := range quotaOnlyCostLines(l, q.Meters, q.WindowCosts) {

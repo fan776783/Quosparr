@@ -56,7 +56,7 @@ func panelCopilotQuota(c *ui.Context, l l10n.Localizer, p store.Preferences, s r
 		copilotAuthorizationButton(c, l, s, acts.AuthorizeCopilot)
 		ui.Column(c).Gap(12).Children(func() {
 			for _, m := range s.Meters {
-				grokMeterRow(c.Key("copilot-"+m.Title), l, m, true, time.Now(), st.resetSwitch(p.QuotaResetTimeFormat))
+				quotaRow(c.Key("copilot-"+m.Title), l, m, time.Now(), false, quotaView{reset: st.resetSwitch(p.QuotaResetTimeFormat), mode: p.QuotaDisplayMode})
 			}
 			for _, line := range s.Lines {
 				ui.Row(c).Gap(8).Children(func() {

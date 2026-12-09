@@ -56,9 +56,29 @@
 //
 // When installed, agy reads quota for the locally identified official
 // account. The CLI output is attributed only if its official login still
-// matches that account. RefreshAll skips other accounts and leaves their
-// cache and metadata intact. Sync follows the official login without
-// reading quota and can resolve accounts that lack a local identity.
+// matches that account. Both quota and ACP plan invocations route their
+// network traffic through Quosparr's netx proxy bridge (stripping inherited
+// proxy environment variables so real proxy credentials never enter the child
+// process, and failing closed when netx is blocked), disable agy's background
+// auto-updater via AGY_CLI_DISABLE_AUTO_UPDATE=true (stripping inherited
+// overrides), and run inside a managed process tree (a non-breakaway Job
+// Object on Windows, a process group on Unix) so timeouts, cancellations, and
+// completion never leave orphan descendants behind. RefreshAll skips other
+// accounts and leaves their cache and metadata intact. Sync follows the
+// official login without reading quota and can resolve accounts that lack a
+// local identity.
+//
+// The usage output has no plan, so an agy reading takes it from the CLI's
+// ACP server ("agy acp"): initialize, and only when it announces
+// _meta.antigravity.tier, authenticate, whose response carries
+// _meta.antigravity.tier {id, name}; the id goes through the tier rule below.
+// The server persists the authenticate method in
+// antigravity-cli/cache/acp-auth-state.json, so a saved oauth-personal or
+// oauth-business choice is reused, any other saved method skips the request,
+// and with nothing saved only a consumer login (auth_method "consumer" or
+// unset) asks with oauth-personal. Scheduled reads reuse a known cached plan;
+// an ACP failure keeps the cached plan and never fails the quota reading. The
+// plan falls under the same before-and-after login check as the quota.
 //
 // Direct credential requests to Cloud Code require explicit opt-in and an
 // absent agy CLI. On that path RefreshAll reads each managed account in

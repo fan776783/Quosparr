@@ -45,7 +45,7 @@ func panelCursorQuota(c *ui.Context, l l10n.Localizer, p store.Preferences, s ru
 		cursorAuthorizationButton(c, l, s, acts.AuthorizeCursor)
 		ui.Column(c).Gap(12).Children(func() {
 			for _, m := range s.Meters {
-				grokMeterRow(c.Key("cursor-pool-"+m.Title), l, m, true, time.Now(), st.resetSwitch(p.QuotaResetTimeFormat))
+				quotaRow(c.Key("cursor-pool-"+m.Title), l, m, time.Now(), false, quotaView{reset: st.resetSwitch(p.QuotaResetTimeFormat), mode: p.QuotaDisplayMode})
 			}
 			for _, line := range s.Lines {
 				quotaLineRow(c, line)
