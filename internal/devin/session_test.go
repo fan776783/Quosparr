@@ -185,3 +185,67 @@ func TestDevinSessionScannerCountsTiersFallbacksAndBoundaries(t *testing.T) {
 		t.Fatalf("ScanEvents summary mismatch: got %+v, want %+v", fromEvents, sum)
 	}
 }
+
+func TestDevinSessionScannerDatedModelAndUnpricedShare(t *testing.T) {
+	if err := sqliteruntime.Load(); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 11, 22, 12, 0, 0, 0, time.UTC)
+	w := usage.Window{Start: now.Add(-24 * time.Hour), End: now}
+
+	dataDir := t.TempDir()
+	dbPath := SessionDBPath(dataDir)
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	db, err := sqlite.Open(ctx, dbPath, sqlite.OpenOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{
+		`CREATE TABLE sessions (id TEXT PRIMARY KEY, working_directory TEXT)`,
+		`CREATE TABLE message_nodes (session_id TEXT, chat_message TEXT, created_at INTEGER)`,
+		`INSERT INTO sessions(id, working_directory) VALUES ('s1', '/tmp/work')`,
+	} {
+		if _, err := db.Execute(ctx, stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ts := now.Add(-time.Hour).Unix()
+	msgs := []string{
+		// Dated model suffix should resolve via LookupVendor date stripping.
+		`{"message_id":"m1","role":"assistant","metadata":{"generation_model":"claude-opus-5-5-20260501-medium","metrics":{"input_tokens":100000,"output_tokens":10000}}}`,
+		// Proprietary Devin models stay unpriced.
+		`{"message_id":"m2","role":"assistant","metadata":{"generation_model":"swe-2-1-medium","metrics":{"input_tokens":50000,"output_tokens":5000}}}`,
+		`{"message_id":"m3","role":"assistant","metadata":{"generation_model":"compactor","metrics":{"input_tokens":5000,"output_tokens":500}}}`,
+	}
+	for _, msg := range msgs {
+		if _, err := db.Execute(ctx, `INSERT INTO message_nodes(session_id, chat_message, created_at) VALUES ('s1', ?, ?)`, msg, ts); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	snap := testDevinPricing(t)
+	sum, err := (SessionScanner{
+		DataDir:         dataDir,
+		Location:        time.UTC,
+		PricingSnapshot: func() pricing.Snapshot { return snap },
+	}).ScanCost(ctx, w, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// claude-opus-5-5 base rate: 100k*5 + 10k*25 = 750k / 1e6 = 0.75
+	if sum.EstimatedUSD == nil || sum.EstimatedUSD.String() != "0.75" {
+		t.Fatalf("usd = %v, want 0.75", sum.EstimatedUSD)
+	}
+	if sum.UnpricedTokens != 60500 {
+		t.Fatalf("unpriced = %d, want 60500", sum.UnpricedTokens)
+	}
+	if sum.Confidence != usage.ConfidencePartiallyPriced {
+		t.Fatalf("confidence = %s, want partially_priced", sum.Confidence)
+	}
+}

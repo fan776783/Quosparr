@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -175,5 +176,164 @@ func TestSessionScannerCountsPricingAndBoundaries(t *testing.T) {
 	fromEvents := usage.SummarizePricedEvents(events, w, loc, SessionClientName, ver, end)
 	if fromEvents.Totals != sum.Totals || fromEvents.EstimatedUSD.String() != sum.EstimatedUSD.String() || fromEvents.PricingVersion != sum.PricingVersion {
 		t.Fatalf("ScanEvents summary mismatch: got %+v, want %+v", fromEvents, sum)
+	}
+}
+
+func TestSessionScannerByModelAndCustomLastModel(t *testing.T) {
+	now := time.Date(2026, 11, 22, 12, 0, 0, 0, time.UTC)
+	w := usage.Window{Start: now.Add(-24 * time.Hour), End: now}
+	dir := filepath.Join(t.TempDir(), ".factory", "sessions")
+	snap := testDroidPricing(t)
+
+	// Session switched from claude-opus-5-5 to custom:byok at the end:
+	// claude-opus-5-5 and kimi-k3 must still be priced separately; custom:byok skipped;
+	// thinkingTokens must NOT be double-counted on top of outputTokens.
+	// claude-opus-5-5: 100k*5 + 10k*25 = $0.75
+	// kimi-k3:         200k*1 + 50k*4  = $0.40
+	// total = $1.15
+	writeDroidSession(t, filepath.Join(dir, "proj-multi", "s-multi.settings.json"), `{
+		"model": "custom:my-local-model",
+		"tokenUsage": {
+			"inputTokens": 350000,
+			"outputTokens": 70000,
+			"thinkingTokens": 15000,
+			"byModel": {
+				"claude-opus-5-5": {"inputTokens": 100000, "outputTokens": 10000, "thinkingTokens": 5000},
+				"kimi-k3": {"inputTokens": 200000, "outputTokens": 50000, "thinkingTokens": 10000},
+				"custom:my-local-model": {"inputTokens": 50000, "outputTokens": 10000}
+			}
+		}
+	}`, now.Add(-time.Hour))
+
+	// Session started on older CLI (no byModel) and resumed with byModel:
+	// top-level exceeds sum(byModel) by (100k in, 10k out) -> residual priced at doc.model (kimi-k3 = $0.14).
+	// byModel claude-opus-5-5 (100k in, 10k out = $0.75) -> session total = $0.89.
+	writeDroidSession(t, filepath.Join(dir, "proj-multi", "s-resumed.settings.json"), `{
+		"model": "kimi-k3",
+		"tokenUsage": {
+			"inputTokens": 200000,
+			"outputTokens": 20000,
+			"byModel": {
+				"claude-opus-5-5": {"inputTokens": 100000, "outputTokens": 10000}
+			}
+		}
+	}`, now.Add(-2*time.Hour))
+
+	sum, err := (SessionScanner{
+		Dir:             dir,
+		Location:        time.UTC,
+		PricingSnapshot: func() pricing.Snapshot { return snap },
+	}).ScanCost(context.Background(), w, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.EstimatedUSD == nil || sum.EstimatedUSD.String() != "2.04" {
+		t.Fatalf("usd = %v, want 2.04", sum.EstimatedUSD)
+	}
+	if sum.Totals.Threads != 2 {
+		t.Fatalf("threads = %d, want 2", sum.Totals.Threads)
+	}
+	// Total tokens: (110k + 250k) + (110k + 110k) = 580k (custom 60k excluded, thinking not double-counted).
+	if sum.Totals.TotalTokens != 580_000 {
+		t.Fatalf("totalTokens = %d, want 580000", sum.Totals.TotalTokens)
+	}
+}
+
+func TestSessionScannerPerTurnWindowingChildSubtractionAndResidual(t *testing.T) {
+	now := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	win5h := usage.Window{Start: now.Add(-5 * time.Hour), End: now}
+	winOld := usage.Window{Start: now.Add(-24 * time.Hour), End: now.Add(-10 * time.Hour)}
+	dir := filepath.Join(t.TempDir(), ".factory", "sessions")
+	snap := testDroidPricing(t)
+
+	// Parent session has:
+	// - Turn 1 at now-18h (outside 5h, inside winOld): claude-opus-5-5 inclusive (200k in, 20k out),
+	//   childTokenUsage (100k in, 10k out) -> parent own = (100k in, 10k out) = $0.75.
+	// - A >1 MiB message line between turns to verify streaming without buffer overflow.
+	// - Turn 2 (absorbed) at now-2h (inside 5h): kimi-k3 own (100k in, 10k out) = $0.14.
+	// - Unflushed final turn in settings.json: extra claude-opus-5-5 (100k in, 0 out = $0.50) at mtime now-1h.
+	hugeText := strings.Repeat("x", (1<<20)+64*1024)
+	parentJSONL := strings.Join([]string{
+		`{"type":"session_start","id":"sess-parent","title":"Parent"}`,
+		`{"type":"message","id":"t1","timestamp":"` + now.Add(-18*time.Hour-time.Minute).Format(time.RFC3339Nano) + `","message":{"role":"user"}}`,
+		`{"type":"message","id":"m1","timestamp":"` + now.Add(-18*time.Hour).Format(time.RFC3339Nano) + `","message":{"role":"assistant"}}`,
+		`{"type":"agent_turn_figures","turnId":"t1","figures":{"tokenUsage":{"inputTokens":200000,"outputTokens":20000,"byModel":{"claude-opus-5-5":{"inputTokens":200000,"outputTokens":20000}}},"childTokenUsage":{"inputTokens":100000,"outputTokens":10000,"byModel":{"claude-opus-5-5":{"inputTokens":100000,"outputTokens":10000}}}}}`,
+		`{"type":"message","id":"t2","timestamp":"` + now.Add(-2*time.Hour-time.Minute).Format(time.RFC3339Nano) + `","message":{"role":"user","content":"` + hugeText + `"}}`,
+		`{"type":"message","id":"m2","timestamp":"` + now.Add(-2*time.Hour).Format(time.RFC3339Nano) + `","message":{"role":"assistant"}}`,
+		`{"type":"agent_turn_figures","turnId":"t2","absorbed":["task-completion:child-1"],"figures":{"tokenUsage":{"inputTokens":100000,"outputTokens":10000,"byModel":{"kimi-k3":{"inputTokens":100000,"outputTokens":10000}}},"childTokenUsage":{"inputTokens":0,"outputTokens":0,"byModel":{}}}}`,
+	}, "\n") + "\n"
+
+	writeDroidSession(t, filepath.Join(dir, "proj", "parent.settings.json"), `{
+		"model": "claude-opus-5-5",
+		"tokenUsage": {
+			"inputTokens": 300000,
+			"outputTokens": 20000,
+			"byModel": {
+				"claude-opus-5-5": {"inputTokens": 200000, "outputTokens": 10000},
+				"kimi-k3": {"inputTokens": 100000, "outputTokens": 10000}
+			}
+		}
+	}`, now.Add(-time.Hour))
+	writeDroidSession(t, filepath.Join(dir, "proj", "parent.jsonl"), parentJSONL, now.Add(-time.Hour))
+
+	// Child subagent session recorded at now-18h (its own settings + jsonl):
+	// claude-opus-5-5 (100k in, 10k out) = $0.75.
+	childJSONL := strings.Join([]string{
+		`{"type":"message","id":"c1","timestamp":"` + now.Add(-18*time.Hour).Format(time.RFC3339Nano) + `","message":{"role":"assistant"}}`,
+		`{"type":"agent_turn_figures","turnId":"c1","figures":{"tokenUsage":{"inputTokens":100000,"outputTokens":10000,"byModel":{"claude-opus-5-5":{"inputTokens":100000,"outputTokens":10000}}}}}`,
+	}, "\n") + "\n"
+	writeDroidSession(t, filepath.Join(dir, "proj", "child.settings.json"), `{
+		"model": "claude-opus-5-5",
+		"tokenUsage": {
+			"inputTokens": 100000,
+			"outputTokens": 10000,
+			"byModel": {"claude-opus-5-5": {"inputTokens": 100000, "outputTokens": 10000}}
+		}
+	}`, now.Add(-18*time.Hour))
+	writeDroidSession(t, filepath.Join(dir, "proj", "child.jsonl"), childJSONL, now.Add(-18*time.Hour))
+
+	scanner := SessionScanner{
+		Dir:             dir,
+		Location:        time.UTC,
+		PricingSnapshot: func() pricing.Snapshot { return snap },
+	}
+
+	// 1. 5h window: MUST exclude parent's 18h-old turn 1 and child session;
+	//    MUST include parent's absorbed turn 2 ($0.14) + unflushed residual ($0.50) = $0.64.
+	sum5h, err := scanner.ScanCost(context.Background(), win5h, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum5h.EstimatedUSD == nil || sum5h.EstimatedUSD.String() != "0.64" {
+		t.Fatalf("5h usd = %v, want 0.64", sum5h.EstimatedUSD)
+	}
+	if sum5h.Totals.TotalTokens != 210_000 {
+		t.Fatalf("5h tokens = %d, want 210000", sum5h.Totals.TotalTokens)
+	}
+
+	// 2. Old window [now-24h, now-10h): MUST include parent's turn 1 own ($0.75) even though
+	//    parent's mtime is now-1h (>= winOld.End), plus child session ($0.75) = $1.50 (no double-count!).
+	sumOld, err := scanner.ScanCost(context.Background(), winOld, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sumOld.EstimatedUSD == nil || sumOld.EstimatedUSD.String() != "1.5" {
+		t.Fatalf("old usd = %v, want 1.5", sumOld.EstimatedUSD)
+	}
+	if sumOld.Totals.TotalTokens != 220_000 {
+		t.Fatalf("old tokens = %d, want 220000", sumOld.Totals.TotalTokens)
+	}
+}
+
+func TestIsCoreModel(t *testing.T) {
+	for _, m := range []string{"kimi-k3", "kimi-k3.1-pro", "GLM-5.3", "deepseek-v4.1-flash-1017", "minimax-m2", "qwen-3"} {
+		if !IsCoreModel(m) {
+			t.Errorf("IsCoreModel(%q) = false, want true", m)
+		}
+	}
+	for _, m := range []string{"claude-opus-5-6", "claude-fable-5.2", "gpt-6.3-astra", "gemini-4-neon", "custom:kimi-k3", ""} {
+		if IsCoreModel(m) {
+			t.Errorf("IsCoreModel(%q) = true, want false", m)
+		}
 	}
 }

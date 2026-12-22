@@ -52,9 +52,11 @@ type quotaOnlyCostCache struct {
 }
 
 type quotaOnlyWindowTarget struct {
-	source        runway.MeterSource
-	windowMinutes int
-	start         time.Time
+	source           runway.MeterSource
+	windowMinutes    int
+	start            time.Time
+	usedPercentExact float64
+	hasExactPercent  bool
 }
 
 // quotaOnlyBridge adapts Droid or Devin to runway.QuotaOnlyProvider. It reads
@@ -335,7 +337,7 @@ func (b *quotaOnlyBridge) scanCost(ctx context.Context, force bool) error {
 	b.mu.Unlock()
 
 	now := b.now()
-	targets, earliest, hasTargets := quotaOnlyWindowTargets(meters, now)
+	targets, earliest, hasTargets := quotaOnlyWindowTargets(b.provider, meters, detail, now)
 	costWindow := quotaOnlyCostWindow(b.provider, costRange, detail, now)
 	hasCostWin := costWindow.End.After(costWindow.Start)
 	var fallbackWindow usage.Window
@@ -430,7 +432,7 @@ func (b *quotaOnlyBridge) scanCost(ctx context.Context, force bool) error {
 	}
 	var costs []runway.QuotaOnlyWindowCost
 	if hasTargets {
-		costs = summarizeWindowCosts(targets, events, now)
+		costs = summarizeWindowCosts(b.provider, detail, targets, events, now)
 	}
 	var costSummary *usage.Summary
 	effectiveRange := costRange
@@ -502,17 +504,28 @@ func quotaOnlyCostWindowKey(r store.CostRange, w usage.Window, ok bool) string {
 	return fmt.Sprintf("%s:%d:%d", r, w.Start.UnixNano(), w.End.UnixNano())
 }
 
-func quotaOnlyWindowTargets(meters []runway.Meter, now time.Time) (targets []quotaOnlyWindowTarget, earliest time.Time, ok bool) {
+func quotaOnlyWindowTargets(provider store.Provider, meters []runway.Meter, detail any, now time.Time) (targets []quotaOnlyWindowTarget, earliest time.Time, ok bool) {
+	var droidLimits *droid.Limits
+	if provider == store.ProviderDroid {
+		droidLimits, _ = detail.(*droid.Limits)
+	}
 	for _, m := range meters {
 		if m.Source != runway.SourceStandard || m.WindowMinutes <= 0 || !m.HasReset() {
 			continue
 		}
 		start := m.ResetsAt.Add(-time.Duration(m.WindowMinutes) * time.Minute)
-		targets = append(targets, quotaOnlyWindowTarget{
+		target := quotaOnlyWindowTarget{
 			source:        m.Source,
 			windowMinutes: m.WindowMinutes,
 			start:         start,
-		})
+		}
+		if droidLimits != nil {
+			if w := droidStandardWindow(droidLimits.Standard, m.WindowMinutes); w != nil {
+				target.usedPercentExact = w.UsedPercent
+				target.hasExactPercent = true
+			}
+		}
+		targets = append(targets, target)
 		if start.Before(now) && (earliest.IsZero() || start.Before(earliest)) {
 			earliest = start
 		}
@@ -521,6 +534,18 @@ func quotaOnlyWindowTargets(meters []runway.Meter, now time.Time) (targets []quo
 		return nil, time.Time{}, false
 	}
 	return targets, earliest, true
+}
+
+func droidStandardWindow(p droid.Pool, windowMinutes int) *droid.Window {
+	switch windowMinutes {
+	case runway.FiveHourMinutes:
+		return p.FiveHour
+	case runway.WeeklyMinutes:
+		return p.Weekly
+	case runway.MonthlyMinutes:
+		return p.Monthly
+	}
+	return nil
 }
 
 func quotaOnlyWindowTargetKey(targets []quotaOnlyWindowTarget) string {
@@ -534,27 +559,44 @@ func quotaOnlyWindowTargetKey(targets []quotaOnlyWindowTarget) string {
 		b.WriteString(strconv.Itoa(t.windowMinutes))
 		b.WriteByte(':')
 		b.WriteString(strconv.FormatInt(t.start.UnixNano(), 10))
+		if t.hasExactPercent {
+			b.WriteByte(':')
+			b.WriteString(strconv.FormatFloat(t.usedPercentExact, 'f', 6, 64))
+		}
 	}
 	return b.String()
 }
 
-func summarizeWindowCosts(targets []quotaOnlyWindowTarget, events []usage.PricedEvent, now time.Time) []runway.QuotaOnlyWindowCost {
+func summarizeWindowCosts(provider store.Provider, detail any, targets []quotaOnlyWindowTarget, events []usage.PricedEvent, now time.Time) []runway.QuotaOnlyWindowCost {
+	excludeDroidCore := false
+	if provider == store.ProviderDroid {
+		if limits, ok := detail.(*droid.Limits); ok && limits != nil && limits.Core != nil {
+			excludeDroidCore = true
+		}
+	}
 	out := make([]runway.QuotaOnlyWindowCost, len(targets))
 	for i, t := range targets {
 		wc := runway.QuotaOnlyWindowCost{
-			Source:        t.source,
-			WindowMinutes: t.windowMinutes,
+			Source:           t.source,
+			WindowMinutes:    t.windowMinutes,
+			UsedPercentExact: t.usedPercentExact,
+			HasExactPercent:  t.hasExactPercent,
 		}
 		if now.After(t.start) {
 			for _, ev := range events {
 				if ev.Totals.TotalTokens <= 0 || ev.Time.Before(t.start) || !ev.Time.Before(now) {
 					continue
 				}
+				if excludeDroidCore && t.source == runway.SourceStandard && droid.IsCoreModel(ev.Model) {
+					continue
+				}
 				if ev.USD != nil {
 					wc.USD = wc.USD.Add(*ev.USD)
 					wc.Priced = true
+					wc.PricedTokens += ev.Totals.TotalTokens
 				} else {
 					wc.Partial = true
+					wc.UnpricedTokens += ev.Totals.TotalTokens
 				}
 			}
 		}

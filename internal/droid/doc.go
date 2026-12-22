@@ -47,16 +47,31 @@
 // # Local Sessions
 //
 // SessionScanner reads <home>/.factory/sessions/<project>/<sessionId>.settings.json
-// read-only (capped at 1 MiB per file; unreadable or malformed files are
-// skipped). Each session carries tokenUsage (the session's own tokens, rather
-// than inclusiveTokenUsage which would double-count sub-agent sessions that
-// write their own settings.json). inputTokens is uncached input and
-// thinkingTokens is already included in outputTokens. Models prefixed with
-// "custom:" are BYOK and excluded from both token totals and API-equivalent
-// cost. Because session .jsonl logs do not carry per-turn usage, a session's
-// timestamp is approximated as max(mtime(.settings.json), mtime(.jsonl)).
-// Droid reports only session-level totals without per-call prompt sizes, so
-// models with context tiers are priced at their base Rate; Turns is 0.
+// and its sibling .jsonl transcript read-only (settings files capped at 1 MiB;
+// unreadable or malformed files are skipped). Each session carries tokenUsage
+// (the session's own tokens, rather than inclusiveTokenUsage which would
+// double-count sub-agent sessions that write their own settings.json).
+// inputTokens is uncached input and thinkingTokens is already included in
+// outputTokens. Models prefixed with "custom:" are BYOK and excluded from both
+// token totals and API-equivalent cost.
+//
+// When the sibling .jsonl contains agent_turn_figures records, SessionScanner
+// attributes each turn to its completion timestamp (the preceding timestamped
+// JSONL line, falling back to the turnId message timestamp plus durationMs and
+// then max mtime) and prices each model in figures.tokenUsage.byModel after
+// subtracting figures.childTokenUsage so sub-agent sessions are not
+// double-counted; any positive delta between .settings.json tokenUsage and the
+// summed turn figures (e.g. an in-progress final turn) is emitted at
+// max(mtime(.settings.json), mtime(.jsonl)). Legacy sessions without
+// agent_turn_figures fall back to .settings.json at max mtime, preferring
+// tokenUsage.byModel (plus any unattributed top-level residual) over the
+// top-level model field. Droid does not expose per-call prompt sizes, so models
+// with context tiers are priced at their base Rate; Turns is 0.
+//
+// IsCoreModel identifies Factory-hosted open-weight models (kimi, glm,
+// deepseek, minimax, qwen) that draw from the separate Core quota pool when
+// limits.core is present, allowing callers to keep Standard pool extrapolation
+// separate while still reporting full local API-equivalent cost.
 //
 // # Speed
 //

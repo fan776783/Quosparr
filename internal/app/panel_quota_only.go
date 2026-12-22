@@ -410,8 +410,25 @@ func slimMeterRow(c *ui.Context, l l10n.Localizer, m runway.Meter, now time.Time
 	})
 }
 
+const (
+	// quotaOnlyMinExtrapolateExactPercent requires at least 2% usage on
+	// fractional API percentages (e.g. Droid) before extrapolating a total,
+	// avoiding small-sample jitter near 0%.
+	quotaOnlyMinExtrapolateExactPercent = 2.0
+	// quotaOnlyMinExtrapolateIntPercent requires at least 5% usage on
+	// integer-only percentages (e.g. Devin), where ±0.5% rounding below 5%
+	// would introduce >10% extrapolation error.
+	quotaOnlyMinExtrapolateIntPercent = 5.0
+	// quotaOnlyMaxUnpricedShare suppresses linear total extrapolation when
+	// unpriced tokens (e.g. Devin swe-2*) reach at least 5% of window tokens,
+	// avoiding a misleadingly low estimated total.
+	quotaOnlyMaxUnpricedShare = 0.05
+)
+
 // quotaOnlyCostLines formats per-window local API-equivalent costs matching
-// Cursor's "used / estimated_total · Estimated" rows.
+// Cursor's "used / estimated_total · Estimated" rows. Extrapolation uses the
+// exact fractional percentage when available and degrades to "used · partial"
+// when the percentage is too small or unpriced tokens are significant.
 func quotaOnlyCostLines(l l10n.Localizer, meters []runway.Meter, costs []runway.QuotaOnlyWindowCost) []runway.DetailLine {
 	if len(meters) == 0 || len(costs) == 0 {
 		return nil
@@ -436,9 +453,8 @@ func quotaOnlyCostLines(l l10n.Localizer, meters []runway.Meter, costs []runway.
 			})
 			continue
 		}
-		if m.UsedPercent >= 1 && wc.USD.Sign() > 0 {
-			total := wc.USD.Mul(decimal.FromInt(100)).Div(decimal.FromInt(m.UsedPercent))
-			val := quotaOnlyUSD(wc.USD) + " / " + quotaOnlyUSD(total) + " · " + l.Text(l10n.KeyCursorEstimated)
+		if totalCents, ok := quotaOnlyExtrapolatedTotalCents(m, wc); ok {
+			val := quotaOnlyUSD(wc.USD) + " / " + cursorMoney(totalCents) + " · " + l.Text(l10n.KeyCursorEstimated)
 			if wc.Partial {
 				val += " · " + l.Pricing("partial")
 			}
@@ -455,6 +471,41 @@ func quotaOnlyCostLines(l l10n.Localizer, meters []runway.Meter, costs []runway.
 		})
 	}
 	return lines
+}
+
+func quotaOnlyExtrapolatedTotalCents(m runway.Meter, wc runway.QuotaOnlyWindowCost) (int64, bool) {
+	if wc.USD.Sign() <= 0 || quotaOnlySuppressPartialExtrapolation(wc) {
+		return 0, false
+	}
+	usedPct := float64(m.UsedPercent)
+	minPct := quotaOnlyMinExtrapolateIntPercent
+	if wc.HasExactPercent {
+		usedPct = min(100, max(0, wc.UsedPercentExact))
+		minPct = quotaOnlyMinExtrapolateExactPercent
+	}
+	if usedPct < minPct || usedPct <= 0 {
+		return 0, false
+	}
+	usdFloat, err := strconv.ParseFloat(wc.USD.String(), 64)
+	if err != nil || usdFloat <= 0 || math.IsNaN(usdFloat) || math.IsInf(usdFloat, 0) {
+		return 0, false
+	}
+	totalCentsFloat := math.Round(usdFloat * 100 / (usedPct / 100))
+	if math.IsNaN(totalCentsFloat) || math.IsInf(totalCentsFloat, 0) || totalCentsFloat <= 0 || totalCentsFloat >= float64(math.MaxInt64/2) {
+		return 0, false
+	}
+	return int64(totalCentsFloat), true
+}
+
+func quotaOnlySuppressPartialExtrapolation(wc runway.QuotaOnlyWindowCost) bool {
+	if !wc.Partial {
+		return false
+	}
+	totalTokens := wc.PricedTokens + wc.UnpricedTokens
+	if totalTokens <= 0 {
+		return true
+	}
+	return float64(wc.UnpricedTokens)/float64(totalTokens) >= quotaOnlyMaxUnpricedShare
 }
 
 func findWindowCost(costs []runway.QuotaOnlyWindowCost, source runway.MeterSource, minutes int) (runway.QuotaOnlyWindowCost, bool) {

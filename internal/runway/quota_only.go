@@ -42,11 +42,19 @@ const (
 
 // QuotaOnlyWindowCost is the local API-equivalent cost inside one quota window.
 type QuotaOnlyWindowCost struct {
-	Source        MeterSource // identifies the meter together with WindowMinutes
-	WindowMinutes int
-	USD           decimal.Decimal
-	Priced        bool // at least one event priced
-	Partial       bool // some tokens unpriced
+	Source         MeterSource // identifies the meter together with WindowMinutes
+	WindowMinutes  int
+	USD            decimal.Decimal
+	Priced         bool // at least one event priced
+	Partial        bool // some tokens unpriced
+	PricedTokens   int64
+	UnpricedTokens int64
+	// UsedPercentExact is the unrounded window percentage when the provider
+	// reports a fractional value (such as Droid's /api/billing/limits).
+	UsedPercentExact float64
+	// HasExactPercent reports whether UsedPercentExact comes from a
+	// fractional API reading rather than an integer meter percentage.
+	HasExactPercent bool
 }
 
 // QuotaOnlyState is the view of Droid or Devin. It holds no credential

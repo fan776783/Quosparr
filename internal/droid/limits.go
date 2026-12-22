@@ -222,6 +222,19 @@ func parsePlan(data []byte) string {
 	return strings.TrimSpace(doc.Organization.Subscription.FactoryTier)
 }
 
+// IsCoreModel reports whether model belongs to Factory's Droid Core
+// open-weight model pool (hosted natively by Factory under separate Core
+// limits rather than Standard limits when a Core pool is present).
+func IsCoreModel(model string) bool {
+	lower := strings.ToLower(strings.TrimSpace(model))
+	for _, prefix := range []string{"kimi", "glm", "deepseek", "minimax", "qwen"} {
+		if strings.HasPrefix(lower, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 // PlanName is the display name of a factoryTier: the billing period is
 // dropped and each word capitalized ("team_annual" is "Team").
 func PlanName(tier string) string {

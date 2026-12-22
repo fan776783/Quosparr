@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -283,6 +284,9 @@ func TestQuotaOnlyCostLines(t *testing.T) {
 	zh := l10n.New(l10n.SimplifiedChinese)
 	reset := quotaOnlyNow.Add(2 * time.Hour)
 	standard5h := runway.Meter{Title: "Standard · 5小时", Source: runway.SourceStandard, WindowMinutes: runway.FiveHourMinutes, UsedPercent: 25, ResetsAt: reset}
+	standard5hLowInt := runway.Meter{Title: "Standard · 5小时", Source: runway.SourceStandard, WindowMinutes: runway.FiveHourMinutes, UsedPercent: 4, ResetsAt: reset}
+	standard5hMinInt := runway.Meter{Title: "Standard · 5小时", Source: runway.SourceStandard, WindowMinutes: runway.FiveHourMinutes, UsedPercent: 5, ResetsAt: reset}
+	standard5hRound3 := runway.Meter{Title: "Standard · 5小时", Source: runway.SourceStandard, WindowMinutes: runway.FiveHourMinutes, UsedPercent: 3, ResetsAt: reset}
 	standard7dZero := runway.Meter{Title: "Standard · 每周", Source: runway.SourceStandard, WindowMinutes: runway.WeeklyMinutes, UsedPercent: 0, ResetsAt: reset}
 	standard30d := runway.Meter{Title: "Standard · 每月", Source: runway.SourceStandard, WindowMinutes: runway.MonthlyMinutes, UsedPercent: 50, ResetsAt: reset}
 	core7d := runway.Meter{Title: "Core · 每周", Source: runway.SourceModelSpecific, WindowMinutes: runway.WeeklyMinutes, UsedPercent: 80, ResetsAt: reset}
@@ -301,10 +305,46 @@ func TestQuotaOnlyCostLines(t *testing.T) {
 			want:   []runway.DetailLine{{Title: "Standard · 5小时", Value: "$12.50 / $50.00 · 估算"}},
 		},
 		{
-			name:   "estimated total with partial",
+			name:   "estimated total with negligible partial (<5%)",
+			meters: []runway.Meter{standard5h},
+			costs:  []runway.QuotaOnlyWindowCost{{Source: runway.SourceStandard, WindowMinutes: runway.FiveHourMinutes, USD: decimal.MustParse("12.5"), Priced: true, Partial: true, PricedTokens: 9600, UnpricedTokens: 400}},
+			want:   []runway.DetailLine{{Title: "Standard · 5小时", Value: "$12.50 / $50.00 · 估算 · " + zh.Pricing("partial")}},
+		},
+		{
+			name:   "significant partial (>=5%) suppresses misleading total",
+			meters: []runway.Meter{standard5h},
+			costs:  []runway.QuotaOnlyWindowCost{{Source: runway.SourceStandard, WindowMinutes: runway.FiveHourMinutes, USD: decimal.MustParse("12.5"), Priced: true, Partial: true, PricedTokens: 9000, UnpricedTokens: 1000}},
+			want:   []runway.DetailLine{{Title: "Standard · 5小时 · " + zh.Text(l10n.KeyUsed), Value: "$12.50 · " + zh.Pricing("partial")}},
+		},
+		{
+			name:   "partial without token counts suppresses total conservatively",
 			meters: []runway.Meter{standard5h},
 			costs:  []runway.QuotaOnlyWindowCost{{Source: runway.SourceStandard, WindowMinutes: runway.FiveHourMinutes, USD: decimal.MustParse("12.5"), Priced: true, Partial: true}},
-			want:   []runway.DetailLine{{Title: "Standard · 5小时", Value: "$12.50 / $50.00 · 估算 · " + zh.Pricing("partial")}},
+			want:   []runway.DetailLine{{Title: "Standard · 5小时 · " + zh.Text(l10n.KeyUsed), Value: "$12.50 · " + zh.Pricing("partial")}},
+		},
+		{
+			name:   "exact fractional percent avoids integer rounding error",
+			meters: []runway.Meter{standard5hRound3},
+			costs:  []runway.QuotaOnlyWindowCost{{Source: runway.SourceStandard, WindowMinutes: runway.FiveHourMinutes, USD: decimal.MustParse("12.5"), Priced: true, UsedPercentExact: 2.5, HasExactPercent: true}},
+			want:   []runway.DetailLine{{Title: "Standard · 5小时", Value: "$12.50 / $500.00 · 估算"}},
+		},
+		{
+			name:   "exact fractional percent below 2% suppresses extrapolation",
+			meters: []runway.Meter{standard5hRound3},
+			costs:  []runway.QuotaOnlyWindowCost{{Source: runway.SourceStandard, WindowMinutes: runway.FiveHourMinutes, USD: decimal.MustParse("12.5"), Priced: true, UsedPercentExact: 1.8, HasExactPercent: true}},
+			want:   []runway.DetailLine{{Title: "Standard · 5小时 · " + zh.Text(l10n.KeyUsed), Value: "$12.50"}},
+		},
+		{
+			name:   "integer percent below 5% suppresses noisy extrapolation",
+			meters: []runway.Meter{standard5hLowInt},
+			costs:  []runway.QuotaOnlyWindowCost{{Source: runway.SourceStandard, WindowMinutes: runway.FiveHourMinutes, USD: decimal.MustParse("12.5"), Priced: true}},
+			want:   []runway.DetailLine{{Title: "Standard · 5小时 · " + zh.Text(l10n.KeyUsed), Value: "$12.50"}},
+		},
+		{
+			name:   "integer percent at 5% extrapolates",
+			meters: []runway.Meter{standard5hMinInt},
+			costs:  []runway.QuotaOnlyWindowCost{{Source: runway.SourceStandard, WindowMinutes: runway.FiveHourMinutes, USD: decimal.MustParse("12.5"), Priced: true}},
+			want:   []runway.DetailLine{{Title: "Standard · 5小时", Value: "$12.50 / $250.00 · 估算"}},
 		},
 		{
 			name:   "used percent zero",
@@ -351,6 +391,7 @@ func TestQuotaOnlyCostLines(t *testing.T) {
 }
 
 func TestDroidBridgeWindowCostsAndErrorPreservation(t *testing.T) {
+	pinQuotaOnlyLocalUTC(t)
 	home := t.TempDir()
 	dir := filepath.Join(home, ".factory")
 	writeDroidLogin(t, dir, "ada@example.com", quotaOnlyNow.Add(time.Hour))
@@ -359,9 +400,10 @@ func TestDroidBridgeWindowCostsAndErrorPreservation(t *testing.T) {
 	if err := os.MkdirAll(projDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	writeSess := func(name string, age time.Duration) {
+	writeSess := func(name, model string, input, output int64, age time.Duration) {
 		p := filepath.Join(projDir, name+".settings.json")
-		if err := os.WriteFile(p, []byte(`{"model":"kimi-k3","tokenUsage":{"inputTokens":1000000,"outputTokens":100000}}`), 0o600); err != nil {
+		body := fmt.Sprintf(`{"model":%q,"tokenUsage":{"inputTokens":%d,"outputTokens":%d}}`, model, input, output)
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		mt := quotaOnlyNow.Add(-age)
@@ -372,13 +414,18 @@ func TestDroidBridgeWindowCostsAndErrorPreservation(t *testing.T) {
 	// Standard.FiveHour ends at 2026-11-21T10:00Z -> start 05:00Z (3h before quotaOnlyNow 08:00Z)
 	// Standard.Weekly ends at 2026-11-26T00:00Z -> start 2026-11-19T00:00Z (~2d8h before quotaOnlyNow)
 	// Standard.Monthly ends at 2026-12-10T00:00Z -> start 2026-11-10T00:00Z (~11d8h before quotaOnlyNow)
-	writeSess("in-5h", 2*time.Hour)     // counted in 5h, 7d, 30d ($1.40 each)
-	writeSess("in-7d", 24*time.Hour)    // counted in 7d, 30d ($1.40)
-	writeSess("in-30d", 5*24*time.Hour) // counted in 30d ($1.40)
+	// claude-opus-5-5: 100k*5 + 10k*25 = $0.75 each
+	writeSess("in-5h", "claude-opus-5-5", 100000, 10000, 2*time.Hour)     // counted in 5h, 7d, 30d ($0.75)
+	writeSess("in-7d", "claude-opus-5-5", 100000, 10000, 24*time.Hour)    // counted in 7d, 30d ($0.75)
+	writeSess("in-30d", "claude-opus-5-5", 100000, 10000, 5*24*time.Hour) // counted in 30d ($0.75)
+	// Core pool models (kimi-k3 + unpriced deepseek-v4.1-flash-1017) must be excluded from Standard
+	// WindowCosts when limits.core is present, while still included in the total Cost summary.
+	writeSess("core-kimi", "kimi-k3", 1000000, 100000, time.Hour)
+	writeSess("core-ds", "deepseek-v4.1-flash-1017", 500000, 50000, time.Hour)
 
 	limitsWithMonthly := `{"hasActiveSubscription":true,"limits":{
 		"standard":{
-			"fiveHour":{"usedPercent":20,"windowEnd":"2026-11-21T10:00:00Z"},
+			"fiveHour":{"usedPercent":20.5,"windowEnd":"2026-11-21T10:00:00Z"},
 			"weekly":{"usedPercent":40,"windowEnd":"2026-11-26T00:00:00Z"},
 			"monthly":{"usedPercent":50,"windowEnd":"2026-12-10T00:00:00Z"}
 		},
@@ -398,15 +445,23 @@ func TestDroidBridgeWindowCostsAndErrorPreservation(t *testing.T) {
 	if len(st.WindowCosts) != 3 {
 		t.Fatalf("windowCosts = %+v, want 3 standard windows (no core)", st.WindowCosts)
 	}
-	wantByWin := map[int]string{
-		runway.FiveHourMinutes: "1.4",
-		runway.WeeklyMinutes:   "2.8",
-		runway.MonthlyMinutes:  "4.2",
+	wantByWin := map[int]struct {
+		usd   string
+		exact float64
+	}{
+		runway.FiveHourMinutes: {usd: "0.75", exact: 20.5},
+		runway.WeeklyMinutes:   {usd: "1.5", exact: 40},
+		runway.MonthlyMinutes:  {usd: "2.25", exact: 50},
 	}
 	for _, wc := range st.WindowCosts {
-		if wc.Source != runway.SourceStandard || !wc.Priced || wc.USD.String() != wantByWin[wc.WindowMinutes] {
-			t.Fatalf("unexpected windowCost %+v, want %s", wc, wantByWin[wc.WindowMinutes])
+		want := wantByWin[wc.WindowMinutes]
+		if wc.Source != runway.SourceStandard || !wc.Priced || wc.Partial || wc.USD.String() != want.usd || !wc.HasExactPercent || wc.UsedPercentExact != want.exact {
+			t.Fatalf("unexpected windowCost %+v, want usd=%s exact=%v partial=false", wc, want.usd, want.exact)
 		}
+	}
+	// Today's total Cost summary still includes Core kimi-k3 ($1.40) + Standard in-5h ($0.75) = $2.15.
+	if st.Cost == nil || st.Cost.EstimatedUSD == nil || st.Cost.EstimatedUSD.String() != "2.15" {
+		t.Fatalf("total Cost = %+v, want 2.15 (including Core pool)", st.Cost)
 	}
 
 	// Scan error preserves the previous WindowCosts.
@@ -416,7 +471,7 @@ func TestDroidBridgeWindowCostsAndErrorPreservation(t *testing.T) {
 	if err := b.RefreshLocal(context.Background()); err == nil {
 		t.Fatal("expected error from failing eventsScanner")
 	}
-	if got := b.State(quotaOnlyNow).WindowCosts; len(got) != 3 || got[0].USD.String() != "1.4" {
+	if got := b.State(quotaOnlyNow).WindowCosts; len(got) != 3 || got[0].USD.String() != "0.75" {
 		t.Fatalf("previous windowCosts lost on error: %+v", got)
 	}
 
@@ -430,6 +485,43 @@ func TestDroidBridgeWindowCostsAndErrorPreservation(t *testing.T) {
 	}
 	if err := b.RefreshLocal(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDroidBridgeIncludesCoreModelsWhenCorePoolAbsent(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, ".factory")
+	writeDroidLogin(t, dir, "ada@example.com", quotaOnlyNow.Add(time.Hour))
+	sessionsDir := filepath.Join(dir, "sessions")
+	projDir := filepath.Join(sessionsDir, "my-app")
+	if err := os.MkdirAll(projDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(projDir, "kimi.settings.json")
+	if err := os.WriteFile(p, []byte(`{"model":"kimi-k3","tokenUsage":{"inputTokens":1000000,"outputTokens":100000}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mt := quotaOnlyNow.Add(-time.Hour)
+	if err := os.Chtimes(p, mt, mt); err != nil {
+		t.Fatal(err)
+	}
+
+	limitsNoCore := `{"hasActiveSubscription":true,"limits":{
+		"standard":{"fiveHour":{"usedPercent":10,"windowEnd":"2026-11-21T10:00:00Z"}}
+	}}`
+	b := droidTestBridge(t, dir, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(limitsNoCore))
+	})
+	b.sessionsDir = sessionsDir
+	snap := testQuotaOnlyPricing(t, "1")
+	b.pricingSnapshot = func() pricing.Snapshot { return snap }
+
+	if err := b.Refresh(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	st := b.State(quotaOnlyNow)
+	if len(st.WindowCosts) != 1 || !st.WindowCosts[0].Priced || st.WindowCosts[0].USD.String() != "1.4" {
+		t.Fatalf("windowCosts without Core pool = %+v, want 1.4", st.WindowCosts)
 	}
 }
 
