@@ -15,9 +15,7 @@ func forkIdentityRow(c *ui.Context, l l10n.Localizer, prefs store.Preferences, s
 	switch p := prefs.SelectedProvider; p {
 	case store.ProviderCopilot:
 		copilotIdentityRow(c, l, prefs, snap.Copilot)
-	case store.ProviderCursor:
-		cursorIdentityRow(c, l, prefs, snap.Cursor)
-	case store.ProviderDroid, store.ProviderDevin:
+	case store.ProviderDroid:
 		quotaOnlyIdentityRow(c, l, prefs, quotaOnlyState(snap, p), p)
 	default:
 		return false
@@ -29,9 +27,7 @@ func forkPanelBusy(snap runway.Snapshot) (busy, ok bool) {
 	switch snap.Provider {
 	case store.ProviderCopilot:
 		return snap.Copilot.Refreshing, true
-	case store.ProviderCursor:
-		return snap.Cursor.Refreshing, true
-	case store.ProviderDroid, store.ProviderDevin:
+	case store.ProviderDroid:
 		return quotaOnlyState(snap, snap.Provider).Refreshing, true
 	}
 	return false, false
@@ -41,9 +37,7 @@ func forkProviderMeters(snap runway.Snapshot, p store.Provider) ([]runway.Meter,
 	switch p {
 	case store.ProviderCopilot:
 		return snap.Copilot.LiveMeters(), true
-	case store.ProviderCursor:
-		return snap.Cursor.LiveMeters(), true
-	case store.ProviderDroid, store.ProviderDevin:
+	case store.ProviderDroid:
 		return quotaOnlyState(snap, p).Meters, true
 	}
 	return nil, false

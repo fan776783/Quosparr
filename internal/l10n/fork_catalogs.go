@@ -11,7 +11,6 @@ type forkCatalog struct {
 // new fork catalog is added here only. Package initialization fills the
 // tables first, as this list depends on them.
 var forkCatalogs = []forkCatalog{
-	{cursorTables, cursorKeys},
 	{copilotTables, copilotKeys},
 	{quotaOnlyTables, quotaOnlyKeys},
 }

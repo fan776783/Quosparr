@@ -34,10 +34,8 @@ func TestQuotaOnlySpeedDetailSessionCacheAndDroidNote(t *testing.T) {
 		"s3": {InputTokens: 1000, CachedInputTokens: 850, Samples: 1, MissingSamples: 1},
 		// s2 intentionally omitted -> should not show cache rate
 	}
-	snap.Devin.Availability = runway.QuotaOnlyReady
-	snap.Devin.Meters = []runway.Meter{{Title: "Daily", RemainingPercent: 60, UsedPercent: 40, Source: runway.SourceStandard}}
-	snap.Devin.Speed = speedFixture()
-	snap.Devin.SpeedSessionCache = map[string]cachehit.Totals{
+	snap.Copilot.Speed = speedFixture()
+	snap.Copilot.SpeedSessionCache = map[string]cachehit.Totals{
 		"s1": {InputTokens: 1000, CachedInputTokens: 750, Samples: 1},
 	}
 
@@ -64,19 +62,19 @@ func TestQuotaOnlySpeedDetailSessionCacheAndDroidNote(t *testing.T) {
 		t.Fatalf("Droid detail unexpectedly shows P50; texts %q", tt.Texts())
 	}
 
-	// Devin speed detail shows cache rate and P50, and omits Droid-specific note.
-	aDevin, ttDevin := newPanel(t, func(p *store.Preferences) {
+	// Copilot speed detail shows cache rate and P50, and omits Droid-specific note.
+	aCopilot, ttCopilot := newPanel(t, func(p *store.Preferences) {
 		enableQuotaOnly(p)
-		p.SelectedProvider = store.ProviderDevin
+		p.SelectedProvider = store.ProviderCopilot
 		p.ShowsSpeedAnalysis = true
 	}, snap, PanelActions{})
-	aDevin.panelState.detail = store.ModuleSpeedAnalysis
-	ttDevin.Frame()
-	if !ttDevin.HasText(tx(l, xSessionsCacheHitRate)) || !hasExact(ttDevin, "75%") || !hasExact(ttDevin, "P50") {
-		t.Fatalf("Devin detail missing cache rate or P50; texts %q", ttDevin.Texts())
+	aCopilot.panelState.detail = store.ModuleSpeedAnalysis
+	ttCopilot.Frame()
+	if !ttCopilot.HasText(tx(l, xSessionsCacheHitRate)) || !hasExact(ttCopilot, "75%") || !hasExact(ttCopilot, "P50") {
+		t.Fatalf("Copilot detail missing cache rate or P50; texts %q", ttCopilot.Texts())
 	}
-	if ttDevin.HasText(l.Text(l10n.KeyDroidSpeedInfo)) {
-		t.Fatalf("Devin detail unexpectedly shows KeyDroidSpeedInfo; texts %q", ttDevin.Texts())
+	if ttCopilot.HasText(l.Text(l10n.KeyDroidSpeedInfo)) {
+		t.Fatalf("Copilot detail unexpectedly shows KeyDroidSpeedInfo; texts %q", ttCopilot.Texts())
 	}
 
 	// Codex and Gemini speed details remain on upstream speedDetail (forkDetailBody returns false).

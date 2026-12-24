@@ -77,12 +77,8 @@ func floatingProviderIcon(p *ui.Painter, prov store.Provider, r ui.Rect, k float
 	switch prov {
 	case store.ProviderCopilot:
 		p.Icon(copilotProviderIcon, r, k.text)
-	case store.ProviderCursor:
-		p.Icon(cursorProviderIcon, r, k.text)
 	case store.ProviderDroid:
 		p.Icon(droidProviderIcon, r, k.text)
-	case store.ProviderDevin:
-		p.Image(devinProviderIcon, r, ui.Contain)
 	case store.ProviderCodex:
 		p.Image(codexProviderIcon, r, ui.Contain)
 	case store.ProviderClaude:

@@ -10,13 +10,18 @@ import (
 
 func TestCopilotPanelQuotaOnlyAndAllTabsFit(t *testing.T) {
 	for _, lang := range []store.Language{store.LanguageEnglish, store.LanguageSimplifiedChinese, store.LanguageTraditionalChinese, store.LanguageKorean, store.LanguageJapanese, store.LanguageRussian, store.LanguageFrench} {
-		enabled, refreshes := false, 0
-		a, tt := newPanel(t, func(p *store.Preferences) { p.SelectedProvider = store.ProviderCopilot; p.Language = lang }, panelFixture(), PanelActions{SetCopilotMonitoring: func(v bool) { enabled = v }, Refresh: func() { t.Error("Copilot refreshed other provider modules") }, RefreshSection: func(s runway.Section) {
-			if s != runway.SectionQuota {
-				t.Error("non-quota section refreshed")
-			}
-			refreshes++
-		}})
+		enabled := false
+		var refreshed []runway.Section
+		a, tt := newPanel(t, func(p *store.Preferences) { p.SelectedProvider = store.ProviderCopilot; p.Language = lang }, panelFixture(), PanelActions{
+			SetCopilotMonitoring: func(v bool) { enabled = v },
+			Refresh:              func() { t.Error("Copilot refreshed other provider modules") },
+			RefreshSection: func(s runway.Section) {
+				if s != runway.SectionQuota && s != runway.SectionAPICost {
+					t.Errorf("unexpected section refreshed: %v", s)
+				}
+				refreshed = append(refreshed, s)
+			},
+		})
 		if tt.HasText("Ada Lovelace") || tt.HasText(a.L().Text(l10n.KeySessionRepair)) {
 			t.Fatal("Copilot showed Codex content")
 		}
@@ -24,8 +29,8 @@ func TestCopilotPanelQuotaOnlyAndAllTabsFit(t *testing.T) {
 			t.Fatal("explicit enable action failed")
 		}
 		refreshEverything(a, a.PanelActions())
-		if refreshes != 1 {
-			t.Fatal("quota refresh not dispatched")
+		if len(refreshed) != 2 || refreshed[0] != runway.SectionQuota || refreshed[1] != runway.SectionAPICost {
+			t.Fatalf("refreshed sections = %v, want [quota apiCost]", refreshed)
 		}
 		for _, p := range store.DisplayProviders() {
 			r, ok := tt.Find(a.L().Text(providerKey(p)))

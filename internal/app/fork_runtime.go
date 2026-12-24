@@ -17,43 +17,40 @@ import (
 // here so upstream provider additions do not need parallel wiring blocks.
 type forkRuntime struct {
 	copilotB *copilotBridge
-	cursorB  *cursorBridge
 	droidB   *quotaOnlyBridge
-	devinB   *quotaOnlyBridge
 }
 
-func newForkRuntime(home, version string, prefs store.Preferences, langs []string) forkRuntime {
+func newForkRuntime(home, _ string, prefs store.Preferences, langs []string) forkRuntime {
 	return forkRuntime{
 		copilotB: newCopilotBridge(home, prefs, langs),
-		cursorB:  newCursorBridge(home, prefs, langs),
 		droidB:   newDroidBridge(home, prefs, langs),
-		devinB:   newDevinBridge(home, version, prefs, langs),
 	}
 }
 
 func (f forkRuntime) providers() runway.ForkProviders {
-	return runway.ForkProviders{Copilot: f.copilotB, Cursor: f.cursorB, Droid: f.droidB, Devin: f.devinB}
+	return runway.ForkProviders{Copilot: f.copilotB, Droid: f.droidB}
 }
 
 func (f forkRuntime) setPricingSnapshot(fn func() pricing.Snapshot) {
-	for _, b := range []*quotaOnlyBridge{f.droidB, f.devinB} {
-		if b != nil {
-			b.pricingSnapshot = fn
-		}
+	if f.copilotB != nil {
+		f.copilotB.pricingSnapshot = fn
+	}
+	if f.droidB != nil {
+		f.droidB.pricingSnapshot = fn
 	}
 }
 
 func (rt *liveApp) quotaOnlyPricesChanged() {
-	for _, item := range []struct {
-		p store.Provider
-		b *quotaOnlyBridge
-	}{{store.ProviderDroid, rt.droidB}, {store.ProviderDevin, rt.devinB}} {
-		if item.b == nil {
-			continue
-		}
-		item.b.invalidateCost()
+	if rt.copilotB != nil {
+		rt.copilotB.invalidateCost()
 		if rt.svc != nil {
-			rt.svc.RefreshQuotaOnlyLocal(item.p)
+			rt.svc.RefreshCopilotLocal()
+		}
+	}
+	if rt.droidB != nil {
+		rt.droidB.invalidateCost()
+		if rt.svc != nil {
+			rt.svc.RefreshQuotaOnlyLocal(store.ProviderDroid)
 		}
 	}
 }
@@ -62,27 +59,17 @@ func (rt *liveApp) closeForkProviders() {
 	if rt.copilotB != nil {
 		rt.copilotB.close()
 	}
-	if rt.cursorB != nil {
-		rt.cursorB.close()
-	}
 }
 
 func (rt *liveApp) setForkPreferences(p store.Preferences) {
 	if rt.copilotB != nil {
-		rt.copilotB.setPreferences(p, rt.langs)
-	}
-	if rt.cursorB != nil {
-		rt.cursorB.setPreferences(p, rt.langs)
-	}
-	for _, item := range []struct {
-		p store.Provider
-		b *quotaOnlyBridge
-	}{{store.ProviderDroid, rt.droidB}, {store.ProviderDevin, rt.devinB}} {
-		if item.b == nil {
-			continue
+		if rt.copilotB.applyPreferences(p, rt.langs) && p.SelectedProvider == store.ProviderCopilot && p.ShowsCostSummary && p.CopilotMonitoringEnabled && rt.svc != nil {
+			rt.svc.RefreshCopilotLocal()
 		}
-		if item.b.applyPreferences(p, rt.langs) && p.SelectedProvider == item.p && p.ShowsCostSummary && p.MonitoringEnabled(item.p) && rt.svc != nil {
-			rt.svc.RefreshQuotaOnlyLocal(item.p)
+	}
+	if rt.droidB != nil {
+		if rt.droidB.applyPreferences(p, rt.langs) && p.SelectedProvider == store.ProviderDroid && p.ShowsCostSummary && p.MonitoringEnabled(store.ProviderDroid) && rt.svc != nil {
+			rt.svc.RefreshQuotaOnlyLocal(store.ProviderDroid)
 		}
 	}
 }
@@ -94,15 +81,9 @@ func (rt *liveApp) addForkPanelActions(actions *PanelActions, s *Settings) {
 			s.SetCopilotMonitoringEnabled(on)
 		}
 	}
-	actions.AuthorizeCursor = func() { rt.requestCursorAuthorization(s) }
 	actions.SetQuotaOnlyMonitoring = func(p store.Provider, on bool) {
 		if s != nil {
 			s.SetQuotaOnlyMonitoring(p, on)
-		}
-	}
-	actions.SetCursorMonitoring = func(on bool) {
-		if s != nil {
-			s.SetCursorMonitoringEnabled(on)
 		}
 	}
 	base := actions.QueryCost
@@ -128,35 +109,54 @@ func (rt *liveApp) addForkPanelActions(actions *PanelActions, s *Settings) {
 }
 
 func (rt *liveApp) queryForkCache(ctx context.Context, provider store.Provider, q CostQuery) (cachehit.Report, error) {
-	var b *quotaOnlyBridge
 	switch provider {
+	case store.ProviderCopilot:
+		b := rt.copilotB
+		if b == nil {
+			return cachehit.Report{}, errDetailUnavailable
+		}
+		now := b.now()
+		var (
+			window usage.Window
+			err    error
+		)
+		switch {
+		case q.Custom != nil:
+			window, err = validCacheWindow(q.Custom.Window)
+		case q.Range.Valid():
+			window, err = validCacheWindow(copilotCostWindow(q.Range, b.resetTime(), now))
+		default:
+			return cachehit.Report{}, errInvalidCostRange
+		}
+		if err != nil {
+			return cachehit.Report{}, err
+		}
+		return b.scanCache(ctx, window, now)
 	case store.ProviderDroid:
-		b = rt.droidB
-	case store.ProviderDevin:
-		b = rt.devinB
+		b := rt.droidB
+		if b == nil {
+			return cachehit.Report{}, errDetailUnavailable
+		}
+		now := b.now()
+		var (
+			window usage.Window
+			err    error
+		)
+		switch {
+		case q.Custom != nil:
+			window, err = validCacheWindow(q.Custom.Window)
+		case q.Range.Valid():
+			window, err = validCacheWindow(quotaOnlyCostWindow(provider, q.Range, b.costDetail(), now))
+		default:
+			return cachehit.Report{}, errInvalidCostRange
+		}
+		if err != nil {
+			return cachehit.Report{}, err
+		}
+		return b.scanSpeedCache(ctx, window, now)
 	default:
 		return cachehit.Report{}, errInvalidCacheProvider
 	}
-	if b == nil {
-		return cachehit.Report{}, errDetailUnavailable
-	}
-	now := b.now()
-	var (
-		window usage.Window
-		err    error
-	)
-	switch {
-	case q.Custom != nil:
-		window, err = validCacheWindow(q.Custom.Window)
-	case q.Range.Valid():
-		window, err = validCacheWindow(quotaOnlyCostWindow(provider, q.Range, b.costDetail(), now))
-	default:
-		return cachehit.Report{}, errInvalidCostRange
-	}
-	if err != nil {
-		return cachehit.Report{}, err
-	}
-	return b.scanSpeedCache(ctx, window, now)
 }
 
 func (rt *liveApp) queryForkDetailCost(ctx context.Context, provider store.Provider, q CostQuery) (result usage.Summary, err error) {
@@ -168,10 +168,27 @@ func (rt *liveApp) queryForkDetailCost(ctx context.Context, provider store.Provi
 		}
 	}()
 	switch provider {
+	case store.ProviderCopilot:
+		b := rt.copilotB
+		if b == nil {
+			return usage.Summary{}, errDetailUnavailable
+		}
+		now := b.now()
+		var window usage.Window
+		switch {
+		case q.Custom != nil:
+			window = q.Custom.Window
+		case q.Range.Valid():
+			window = copilotCostWindow(q.Range, b.resetTime(), now)
+		default:
+			return usage.Summary{}, errInvalidCostRange
+		}
+		if !window.End.After(window.Start) {
+			return usage.Summary{}, errInvalidCostRange
+		}
+		return b.scanCostWindow(ctx, window, now, nil)
 	case store.ProviderDroid:
 		return rt.queryQuotaOnlyDetailCost(ctx, store.ProviderDroid, rt.droidB, q)
-	case store.ProviderDevin:
-		return rt.queryQuotaOnlyDetailCost(ctx, store.ProviderDevin, rt.devinB, q)
 	default:
 		return usage.Summary{}, errDetailUnavailable
 	}
@@ -200,19 +217,18 @@ func (rt *liveApp) queryQuotaOnlyDetailCost(ctx context.Context, provider store.
 func refreshForkSection(s *runway.Service, sec runway.Section) bool {
 	switch s.Preferences().SelectedProvider {
 	case store.ProviderCopilot:
-		if sec == runway.SectionQuota {
-			s.RefreshCopilot(true)
-		}
-	case store.ProviderCursor:
-		if sec == runway.SectionQuota {
-			s.RefreshCursor(true)
-		}
-	case store.ProviderDroid, store.ProviderDevin:
 		switch sec {
 		case runway.SectionQuota:
-			s.RefreshQuotaOnly(s.Preferences().SelectedProvider, true)
+			s.RefreshCopilot(true)
 		case runway.SectionAPICost, runway.SectionSpeed:
-			s.RefreshQuotaOnlyLocal(s.Preferences().SelectedProvider)
+			s.RefreshCopilotLocal()
+		}
+	case store.ProviderDroid:
+		switch sec {
+		case runway.SectionQuota:
+			s.RefreshQuotaOnly(store.ProviderDroid, true)
+		case runway.SectionAPICost, runway.SectionSpeed:
+			s.RefreshQuotaOnlyLocal(store.ProviderDroid)
 		}
 	default:
 		return false
@@ -223,14 +239,13 @@ func refreshForkSection(s *runway.Service, sec runway.Section) bool {
 // renderForkAccountsPage renders a fork provider's accounts page and reports
 // whether it handled the selected tab.
 func renderForkAccountsPage(c *ui.Context, u *settingsUI, f *accountForm, rt *liveApp) bool {
-	return renderCopilotAccountsPage(c, u, f, rt) || renderCursorAccountsPage(c, u, f, rt) ||
-		renderQuotaOnlyAccountsPage(c, u, f, rt)
+	return renderCopilotAccountsPage(c, u, f, rt) || renderQuotaOnlyAccountsPage(c, u, f, rt)
 }
 
-func forkStatusBarSample(l l10n.Localizer, now time.Time) runway.ForkSnapshot {
+func forkStatusBarSample(_ l10n.Localizer, now time.Time) runway.ForkSnapshot {
 	return runway.ForkSnapshot{
-		Cursor: runway.CursorState{Availability: runway.CursorReady, Meters: []runway.Meter{
-			{Title: l.Text(l10n.KeyCursorAuto), PreserveTitle: true, RemainingPercent: 73, Health: runway.HealthGreen, ResetsAt: now.Add(400 * time.Hour)},
-			{Title: l.Text(l10n.KeyCursorAPI), PreserveTitle: true, RemainingPercent: 41, Health: runway.HealthYellow, ResetsAt: now.Add(400 * time.Hour)}}},
+		Copilot: runway.CopilotState{Availability: runway.CopilotReady, Meters: []runway.Meter{
+			{Title: "AI Credits", PreserveTitle: true, RemainingPercent: 73, Health: runway.HealthGreen, ResetsAt: now.Add(400 * time.Hour)},
+		}},
 	}
 }

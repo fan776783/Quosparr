@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -13,7 +12,6 @@ import (
 	"time"
 
 	"github.com/licoy/quosparr/internal/cachehit"
-	"github.com/licoy/quosparr/internal/devin"
 	"github.com/licoy/quosparr/internal/droid"
 	"github.com/licoy/quosparr/internal/l10n"
 	"github.com/licoy/quosparr/internal/pricing"
@@ -59,14 +57,12 @@ type quotaOnlyWindowTarget struct {
 	hasExactPercent  bool
 }
 
-// quotaOnlyBridge adapts Droid or Devin to runway.QuotaOnlyProvider. It reads
-// nothing while the provider's monitoring is off, and drops its reading when
-// monitoring is turned off.
+// quotaOnlyBridge adapts Droid to runway.QuotaOnlyProvider. It reads nothing
+// while monitoring is off, and drops its reading when monitoring is turned off.
 type quotaOnlyBridge struct {
 	provider        store.Provider
 	src             quotaOnlySource
 	sessionsDir     string
-	dataDir         string
 	pricingSnapshot func() pricing.Snapshot
 	eventsScanner   func(ctx context.Context, w usage.Window, now time.Time) ([]usage.PricedEvent, string, error)
 	speedScanner    func(ctx context.Context, now time.Time) ([]speed.Session, error)
@@ -111,14 +107,6 @@ func newQuotaOnlyBridge(provider store.Provider, src quotaOnlySource, prefs stor
 func newDroidBridge(home string, prefs store.Preferences, langs []string) *quotaOnlyBridge {
 	b := newQuotaOnlyBridge(store.ProviderDroid, &droidSource{store: droid.NewStore(home)}, prefs, langs)
 	b.sessionsDir = filepath.Join(home, ".factory", "sessions")
-	return b
-}
-
-func newDevinBridge(home, version string, prefs store.Preferences, langs []string) *quotaOnlyBridge {
-	dir := devin.DataDir(home, os.Getenv)
-	src := &devinSource{dir: dir, client: devin.Client{Version: version}}
-	b := newQuotaOnlyBridge(store.ProviderDevin, src, prefs, langs)
-	b.dataDir = dir
 	return b
 }
 
@@ -171,7 +159,7 @@ func (b *quotaOnlyBridge) Refresh(ctx context.Context, force bool) error {
 		b.mu.Unlock()
 		return nil
 	}
-	if errors.Is(err, droid.ErrRateLimited) || errors.Is(err, devin.ErrRateLimited) {
+	if errors.Is(err, droid.ErrRateLimited) {
 		b.retryAt = b.now().Add(quotaOnlyBackoff)
 	} else if err == nil {
 		b.retryAt = time.Time{}
@@ -299,18 +287,12 @@ func (b *quotaOnlyBridge) scanSpeedCache(ctx context.Context, w usage.Window, no
 	if b.cacheScanner != nil {
 		return b.cacheScanner(ctx, w, now)
 	}
-	if b.provider == store.ProviderDevin {
-		return (devin.SessionScanner{DataDir: b.dataDir}).ScanCache(ctx, w, now)
-	}
 	return (droid.SessionScanner{Dir: b.sessionsDir}).ScanCache(ctx, w, now)
 }
 
 func (b *quotaOnlyBridge) scanSpeedSessions(ctx context.Context, now time.Time) ([]speed.Session, error) {
 	if b.speedScanner != nil {
 		return b.speedScanner(ctx, now)
-	}
-	if b.provider == store.ProviderDevin {
-		return (devin.SessionScanner{DataDir: b.dataDir}).ScanSpeed(ctx, now)
 	}
 	return (droid.SessionScanner{Dir: b.sessionsDir}).ScanSpeed(ctx, now)
 }
@@ -436,16 +418,12 @@ func (b *quotaOnlyBridge) scanCost(ctx context.Context, force bool) error {
 	}
 	var costSummary *usage.Summary
 	effectiveRange := costRange
-	client := droid.SessionClientName
-	if b.provider == store.ProviderDevin {
-		client = devin.SessionClientName
-	}
 	if hasCostWin {
-		s := usage.SummarizePricedEvents(events, costWindow, time.Local, client, ver, now)
+		s := usage.SummarizePricedEvents(events, costWindow, time.Local, droid.SessionClientName, ver, now)
 		costSummary = &s
 	}
 	if costRange == store.CostRangeToday && (costSummary == nil || !costSummary.IsDisplayableCost()) && fallbackCurrent {
-		fs := usage.SummarizePricedEvents(events, fallbackWindow, time.Local, client, ver, now)
+		fs := usage.SummarizePricedEvents(events, fallbackWindow, time.Local, droid.SessionClientName, ver, now)
 		if fs.IsDisplayableCost() {
 			costSummary = &fs
 			effectiveRange = store.CostRangeCurrent
@@ -605,16 +583,7 @@ func summarizeWindowCosts(provider store.Provider, detail any, targets []quotaOn
 	return out
 }
 
-func (b *quotaOnlyBridge) costFingerprint() string {
-	if b.provider == store.ProviderDevin && b.dataDir != "" {
-		st, ok := devin.SessionDBState(b.dataDir)
-		if !ok {
-			return "missing"
-		}
-		return fmt.Sprintf("%d:%d:%d:%d", st.DBSize, st.DBMtime.UnixNano(), st.WALSize, st.WALMtime.UnixNano())
-	}
-	return ""
-}
+func (b *quotaOnlyBridge) costFingerprint() string { return "" }
 
 func (b *quotaOnlyBridge) scanCostEvents(ctx context.Context, w usage.Window, now time.Time, snapFn func() pricing.Snapshot) ([]usage.PricedEvent, string, error) {
 	if b.eventsScanner != nil {
@@ -622,13 +591,6 @@ func (b *quotaOnlyBridge) scanCostEvents(ctx context.Context, w usage.Window, no
 	}
 	if snapFn == nil {
 		snapFn = b.pricingSnapshot
-	}
-	if b.provider == store.ProviderDevin {
-		return (devin.SessionScanner{
-			DataDir:         b.dataDir,
-			Location:        time.Local,
-			PricingSnapshot: snapFn,
-		}).ScanEvents(ctx, w, now)
 	}
 	return (droid.SessionScanner{
 		Dir:             b.sessionsDir,
@@ -646,18 +608,7 @@ func (b *quotaOnlyBridge) scanCostWindow(ctx context.Context, w usage.Window, no
 		if err != nil {
 			return usage.Summary{}, err
 		}
-		client := droid.SessionClientName
-		if b.provider == store.ProviderDevin {
-			client = devin.SessionClientName
-		}
-		return usage.SummarizePricedEvents(events, w, time.Local, client, ver, now), nil
-	}
-	if b.provider == store.ProviderDevin {
-		return (devin.SessionScanner{
-			DataDir:         b.dataDir,
-			Location:        time.Local,
-			PricingSnapshot: snapFn,
-		}).ScanCost(ctx, w, now)
+		return usage.SummarizePricedEvents(events, w, time.Local, droid.SessionClientName, ver, now), nil
 	}
 	return (droid.SessionScanner{
 		Dir:             b.sessionsDir,
@@ -689,10 +640,10 @@ func (b *quotaOnlyBridge) invalidateCost() {
 	}
 }
 
-// quotaOnlyCostWindow resolves the cost window for Droid or Devin: Today and
-// ThisMonth follow the local calendar; Current and Previous use the active
-// weekly quota reset (Standard.Weekly for Droid, Weekly for Devin) when it is
-// still in the future, falling back to the trailing 7-day / prior 7-day window.
+// quotaOnlyCostWindow resolves the cost window for Droid: Today and ThisMonth
+// follow the local calendar; Current and Previous use the active weekly quota
+// reset (Standard.Weekly) when it is still in the future, falling back to the
+// trailing 7-day / prior 7-day window.
 func quotaOnlyCostWindow(provider store.Provider, r store.CostRange, detail any, now time.Time) usage.Window {
 	switch r {
 	case store.CostRangeToday:
@@ -701,14 +652,9 @@ func quotaOnlyCostWindow(provider store.Provider, r store.CostRange, detail any,
 		return usage.ThisMonth(now, time.Local).Window
 	}
 	var resetAt time.Time
-	switch provider {
-	case store.ProviderDroid:
+	if provider == store.ProviderDroid {
 		if limits, ok := detail.(*droid.Limits); ok && limits != nil && limits.Standard.Weekly != nil {
 			resetAt = limits.Standard.Weekly.EndsAt
-		}
-	case store.ProviderDevin:
-		if status, ok := detail.(*devin.Status); ok && status != nil && status.Weekly != nil {
-			resetAt = status.Weekly.ResetsAt
 		}
 	}
 	if !resetAt.IsZero() && resetAt.After(now) {
@@ -939,98 +885,4 @@ func droidPoolMeters(lc l10n.Localizer, pool string, p droid.Pool, source runway
 		meters = append(meters, runway.NewMeter(title, window, now, runway.DefaultMarkers(), source))
 	}
 	return meters
-}
-
-// devinSource reads the Devin CLI login and its user status.
-type devinSource struct {
-	dir    string
-	client devin.Client
-	key    string
-	status *devin.Status
-	err    error
-}
-
-func (s *devinSource) fetch(ctx context.Context, now time.Time) (quotaOnlyRender, error) {
-	err := s.read(ctx, now)
-	view := *s
-	return view.state, err
-}
-
-func (s *devinSource) costDetail() any {
-	if s.status == nil {
-		return nil
-	}
-	cp := *s.status
-	return &cp
-}
-
-func (s *devinSource) reset() { s.key, s.status, s.err = "", nil, nil }
-
-func (s *devinSource) read(ctx context.Context, now time.Time) error {
-	login, err := devin.Load(s.dir)
-	if err != nil {
-		s.key, s.status, s.err = "", nil, err
-		return err
-	}
-	if login.APIKey != s.key {
-		s.status = nil
-	}
-	s.key = login.APIKey
-	status, err := s.client.Fetch(ctx, login, now)
-	if err == nil {
-		s.status = &status
-	}
-	if ctx.Err() == nil {
-		s.err = err
-	}
-	return err
-}
-
-func (s devinSource) state(lc l10n.Localizer) runway.QuotaOnlyState {
-	st := runway.QuotaOnlyState{}
-	st.Availability, st.LastError = devinAvailability(lc, s.err, s.status != nil)
-	if s.status == nil {
-		return st
-	}
-	d := *s.status
-	st.Name, st.Email, st.Plan, st.UpdatedAt = d.Name, d.Email, d.Plan, d.UpdatedAt
-	for _, w := range []struct {
-		window  *devin.Window
-		minutes int
-		title   l10n.Key
-	}{{d.Daily, runway.DailyMinutes, l10n.KeyHeatmapDaily}, {d.Weekly, runway.WeeklyMinutes, l10n.KeyWeeklyUsage}} {
-		if w.window == nil {
-			continue
-		}
-		window := runway.MeterWindow{UsedPercent: 100 - w.window.RemainingPercent, WindowMinutes: w.minutes, ResetsAt: w.window.ResetsAt}
-		st.Meters = append(st.Meters, runway.NewMeter(lc.Text(w.title), window, d.UpdatedAt, runway.DefaultMarkers(), runway.SourceStandard))
-	}
-	if d.Plan != "" {
-		st.Details = append(st.Details, runway.DetailLine{Title: lc.Text(l10n.KeyPlan), Value: d.Plan})
-	}
-	return st
-}
-
-func devinAvailability(lc l10n.Localizer, err error, reading bool) (runway.QuotaOnlyAvailability, string) {
-	switch {
-	case err == nil && reading:
-		return runway.QuotaOnlyReady, ""
-	case err == nil:
-		return runway.QuotaOnlyLoading, ""
-	case errors.Is(err, devin.ErrNotInstalled):
-		return runway.QuotaOnlyNotInstalled, lc.Text(l10n.KeyDevinNotInstalled)
-	case errors.Is(err, devin.ErrNotLoggedIn):
-		return runway.QuotaOnlyNotLoggedIn, lc.Text(l10n.KeyDevinNotLoggedIn)
-	case errors.Is(err, devin.ErrUnsupportedLogin):
-		return runway.QuotaOnlyUnsupported, lc.Text(l10n.KeyDevinUnsupportedLogin)
-	case errors.Is(err, devin.ErrUnauthorized):
-		return runway.QuotaOnlyReauthRequired, lc.Text(l10n.KeyDevinLoginRejected)
-	case errors.Is(err, devin.ErrRateLimited):
-		return runway.QuotaOnlyRateLimited, lc.Text(l10n.KeyQuotaOnlyRateLimited)
-	case errors.Is(err, devin.ErrLoginUnreadable):
-		return runway.QuotaOnlyFailed, lc.Text(l10n.KeyDevinLoginUnreadable)
-	case errors.Is(err, devin.ErrBadResponse):
-		return runway.QuotaOnlyFailed, lc.Text(l10n.KeyQuotaOnlyParseFailed)
-	}
-	return runway.QuotaOnlyFailed, lc.Text(l10n.KeyQuotaOnlyRefreshFailed)
 }

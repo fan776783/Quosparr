@@ -1,16 +1,13 @@
-// Catalog of the fork's Droid and Devin quota monitoring, kept apart from
-// tables.go like the Cursor and Copilot catalogs.
+// Catalog of the fork's Droid quota monitoring, kept apart from tables.go like
+// the Copilot catalog.
 
 package l10n
 
-// Droid and Devin keys.
+// Droid and shared quota-only keys.
 const (
 	KeyProviderDroid          Key = "droid.provider"
-	KeyProviderDevin          Key = "devin.provider"
 	KeyDroidEnable            Key = "droid.enable"
 	KeyDroidHint              Key = "droid.hint"
-	KeyDevinEnable            Key = "devin.enable"
-	KeyDevinHint              Key = "devin.hint"
 	KeyDroidNotInstalled      Key = "droid.notInstalled"
 	KeyDroidInstallHint       Key = "droid.installHint"
 	KeyDroidOpenInstallGuide  Key = "droid.openGuide"
@@ -22,13 +19,6 @@ const (
 	KeyDroidStandard          Key = "droid.standard"
 	KeyDroidExtraUsage        Key = "droid.extraUsage"
 	KeyDroidSpeedInfo         Key = "droid.speedInfo"
-	KeyDevinNotInstalled      Key = "devin.notInstalled"
-	KeyDevinInstallHint       Key = "devin.installHint"
-	KeyDevinOpenInstallGuide  Key = "devin.openGuide"
-	KeyDevinNotLoggedIn       Key = "devin.notLoggedIn"
-	KeyDevinLoginUnreadable   Key = "devin.loginUnreadable"
-	KeyDevinLoginRejected     Key = "devin.loginRejected"
-	KeyDevinUnsupportedLogin  Key = "devin.unsupported"
 	KeyQuotaOnlyOff           Key = "quotaOnly.off"
 	KeyQuotaOnlyRefreshing    Key = "quotaOnly.refreshing"
 	KeyQuotaOnlyNoData        Key = "quotaOnly.noData"
@@ -36,16 +26,14 @@ const (
 	KeyQuotaOnlyParseFailed   Key = "quotaOnly.parseFailed"
 	KeyQuotaOnlyRefreshFailed Key = "quotaOnly.failed"
 	KeyQuotaOnlyDetails       Key = "quotaOnly.details"
+	KeyQuotaOnlyEstimated     Key = "quotaOnly.estimated"
 	KeyQuotaOnlyCycleFallback Key = "quotaOnly.cycleFallback"
 )
 
 var quotaOnlyKeys = []Key{
 	KeyProviderDroid,
-	KeyProviderDevin,
 	KeyDroidEnable,
 	KeyDroidHint,
-	KeyDevinEnable,
-	KeyDevinHint,
 	KeyDroidNotInstalled,
 	KeyDroidInstallHint,
 	KeyDroidOpenInstallGuide,
@@ -57,13 +45,6 @@ var quotaOnlyKeys = []Key{
 	KeyDroidStandard,
 	KeyDroidExtraUsage,
 	KeyDroidSpeedInfo,
-	KeyDevinNotInstalled,
-	KeyDevinInstallHint,
-	KeyDevinOpenInstallGuide,
-	KeyDevinNotLoggedIn,
-	KeyDevinLoginUnreadable,
-	KeyDevinLoginRejected,
-	KeyDevinUnsupportedLogin,
 	KeyQuotaOnlyOff,
 	KeyQuotaOnlyRefreshing,
 	KeyQuotaOnlyNoData,
@@ -71,17 +52,15 @@ var quotaOnlyKeys = []Key{
 	KeyQuotaOnlyParseFailed,
 	KeyQuotaOnlyRefreshFailed,
 	KeyQuotaOnlyDetails,
+	KeyQuotaOnlyEstimated,
 	KeyQuotaOnlyCycleFallback,
 }
 
 var quotaOnlyTables = map[Language]map[Key]string{
 	English: {
 		KeyProviderDroid:          "Droid",
-		KeyProviderDevin:          "Devin",
 		KeyDroidEnable:            "Enable Droid quota monitoring",
 		KeyDroidHint:              "Reads the quota with the droid CLI login on this computer. The login is never refreshed or changed.",
-		KeyDevinEnable:            "Enable Devin quota monitoring",
-		KeyDevinHint:              "Reads the Devin quota with the Devin CLI login on this computer. The login is never changed.",
 		KeyDroidNotInstalled:      "Droid is not installed",
 		KeyDroidInstallHint:       "Install the droid CLI and sign in to view the Factory Droid quota.",
 		KeyDroidOpenInstallGuide:  "Open Droid install guide",
@@ -93,13 +72,6 @@ var quotaOnlyTables = map[Language]map[Key]string{
 		KeyDroidStandard:          "Standard",
 		KeyDroidExtraUsage:        "Extra usage balance",
 		KeyDroidSpeedInfo:         "For Droid, output speed is each session's output tokens divided by the assistant's active time, so it includes the wait for the first token.",
-		KeyDevinNotInstalled:      "The Devin CLI is not installed",
-		KeyDevinInstallHint:       "Install the Devin CLI (Install Devin CLI in Devin Desktop) and run devin auth login to view the Devin quota.",
-		KeyDevinOpenInstallGuide:  "Open Devin CLI guide",
-		KeyDevinNotLoggedIn:       "Not signed in to the Devin CLI",
-		KeyDevinLoginUnreadable:   "The Devin CLI credentials could not be read",
-		KeyDevinLoginRejected:     "The Devin login was rejected; run devin auth login again",
-		KeyDevinUnsupportedLogin:  "This Devin login has no subscription quota",
 		KeyQuotaOnlyOff:           "Disabled",
 		KeyQuotaOnlyRefreshing:    "Reading the quota…",
 		KeyQuotaOnlyNoData:        "No quota data yet",
@@ -107,15 +79,13 @@ var quotaOnlyTables = map[Language]map[Key]string{
 		KeyQuotaOnlyParseFailed:   "The quota response could not be read",
 		KeyQuotaOnlyRefreshFailed: "Could not read the quota",
 		KeyQuotaOnlyDetails:       "Quota details",
+		KeyQuotaOnlyEstimated:     "estimated",
 		KeyQuotaOnlyCycleFallback: "No usage today; showing the current cycle.",
 	},
 	SimplifiedChinese: {
 		KeyProviderDroid:          "Droid",
-		KeyProviderDevin:          "Devin",
 		KeyDroidEnable:            "启用 Droid 额度监控",
 		KeyDroidHint:              "使用本机 droid CLI 的登录读取额度；不刷新、不修改原登录。",
-		KeyDevinEnable:            "启用 Devin 额度监控",
-		KeyDevinHint:              "使用本机 Devin CLI 的登录读取 Devin 额度；不修改原登录。",
 		KeyDroidNotInstalled:      "未安装 Droid",
 		KeyDroidInstallHint:       "请先安装 droid CLI 并登录，以查看 Factory Droid 额度。",
 		KeyDroidOpenInstallGuide:  "打开 Droid 安装指南",
@@ -127,13 +97,6 @@ var quotaOnlyTables = map[Language]map[Key]string{
 		KeyDroidStandard:          "Standard",
 		KeyDroidExtraUsage:        "超额用量余额",
 		KeyDroidSpeedInfo:         "对于 Droid，输出速率为每个会话的输出 token 除以助手活跃时间，因此包含首字等待时间。",
-		KeyDevinNotInstalled:      "未安装 Devin CLI",
-		KeyDevinInstallHint:       "请安装 Devin CLI（Devin Desktop 中的 Install Devin CLI）并运行 devin auth login，以查看 Devin 额度。",
-		KeyDevinOpenInstallGuide:  "打开 Devin CLI 指南",
-		KeyDevinNotLoggedIn:       "未登录 Devin CLI",
-		KeyDevinLoginUnreadable:   "无法读取 Devin CLI 凭据",
-		KeyDevinLoginRejected:     "Devin 登录已失效，请重新运行 devin auth login",
-		KeyDevinUnsupportedLogin:  "此 Devin 登录方式不提供订阅额度",
 		KeyQuotaOnlyOff:           "已停用",
 		KeyQuotaOnlyRefreshing:    "正在读取额度…",
 		KeyQuotaOnlyNoData:        "暂无额度数据",
@@ -141,15 +104,13 @@ var quotaOnlyTables = map[Language]map[Key]string{
 		KeyQuotaOnlyParseFailed:   "无法解析额度响应",
 		KeyQuotaOnlyRefreshFailed: "额度读取失败",
 		KeyQuotaOnlyDetails:       "额度详情",
+		KeyQuotaOnlyEstimated:     "估算",
 		KeyQuotaOnlyCycleFallback: "今日暂无用量，显示本周期",
 	},
 	TraditionalChinese: {
 		KeyProviderDroid:          "Droid",
-		KeyProviderDevin:          "Devin",
 		KeyDroidEnable:            "啟用 Droid 額度監控",
 		KeyDroidHint:              "使用本機 droid CLI 的登入讀取額度；不更新、不修改原登入。",
-		KeyDevinEnable:            "啟用 Devin 額度監控",
-		KeyDevinHint:              "使用本機 Devin CLI 的登入讀取 Devin 額度；不修改原登入。",
 		KeyDroidNotInstalled:      "未安裝 Droid",
 		KeyDroidInstallHint:       "請先安裝 droid CLI 並登入，以查看 Factory Droid 額度。",
 		KeyDroidOpenInstallGuide:  "開啟 Droid 安裝指南",
@@ -161,13 +122,6 @@ var quotaOnlyTables = map[Language]map[Key]string{
 		KeyDroidStandard:          "Standard",
 		KeyDroidExtraUsage:        "超額用量餘額",
 		KeyDroidSpeedInfo:         "對於 Droid，輸出速率為每個工作階段的輸出 token 除以助手活躍時間，因此包含首字等待時間。",
-		KeyDevinNotInstalled:      "未安裝 Devin CLI",
-		KeyDevinInstallHint:       "請安裝 Devin CLI（Devin Desktop 中的 Install Devin CLI）並執行 devin auth login，以查看 Devin 額度。",
-		KeyDevinOpenInstallGuide:  "開啟 Devin CLI 指南",
-		KeyDevinNotLoggedIn:       "未登入 Devin CLI",
-		KeyDevinLoginUnreadable:   "無法讀取 Devin CLI 憑證",
-		KeyDevinLoginRejected:     "Devin 登入已失效，請重新執行 devin auth login",
-		KeyDevinUnsupportedLogin:  "此 Devin 登入方式不提供訂閱額度",
 		KeyQuotaOnlyOff:           "已停用",
 		KeyQuotaOnlyRefreshing:    "正在讀取額度…",
 		KeyQuotaOnlyNoData:        "暫無額度資料",
@@ -175,15 +129,13 @@ var quotaOnlyTables = map[Language]map[Key]string{
 		KeyQuotaOnlyParseFailed:   "無法解析額度回應",
 		KeyQuotaOnlyRefreshFailed: "額度讀取失敗",
 		KeyQuotaOnlyDetails:       "額度詳情",
+		KeyQuotaOnlyEstimated:     "估算",
 		KeyQuotaOnlyCycleFallback: "今日暫無用量，顯示本週期",
 	},
 	Korean: {
 		KeyProviderDroid:          "Droid",
-		KeyProviderDevin:          "Devin",
 		KeyDroidEnable:            "Droid 할당량 모니터링 사용",
 		KeyDroidHint:              "이 컴퓨터의 droid CLI 로그인으로 할당량을 읽습니다. 로그인은 갱신하거나 변경하지 않습니다.",
-		KeyDevinEnable:            "Devin 할당량 모니터링 사용",
-		KeyDevinHint:              "이 컴퓨터의 Devin CLI 로그인으로 Devin 할당량을 읽습니다. 로그인은 변경하지 않습니다.",
 		KeyDroidNotInstalled:      "Droid가 설치되어 있지 않습니다",
 		KeyDroidInstallHint:       "droid CLI를 설치하고 로그인하면 Factory Droid 할당량을 볼 수 있습니다.",
 		KeyDroidOpenInstallGuide:  "Droid 설치 안내 열기",
@@ -195,13 +147,6 @@ var quotaOnlyTables = map[Language]map[Key]string{
 		KeyDroidStandard:          "Standard",
 		KeyDroidExtraUsage:        "추가 사용량 잔액",
 		KeyDroidSpeedInfo:         "Droid의 출력 속도는 각 세션의 출력 토큰을 어시스턴트 활성 시간으로 나눈 값이며, 첫 토큰 대기 시간이 포함됩니다.",
-		KeyDevinNotInstalled:      "Devin CLI가 설치되어 있지 않습니다",
-		KeyDevinInstallHint:       "Devin CLI를 설치하고(Devin Desktop의 Install Devin CLI) devin auth login을 실행하면 Devin 할당량을 볼 수 있습니다.",
-		KeyDevinOpenInstallGuide:  "Devin CLI 안내 열기",
-		KeyDevinNotLoggedIn:       "Devin CLI에 로그인되어 있지 않습니다",
-		KeyDevinLoginUnreadable:   "Devin CLI 자격 증명을 읽지 못했습니다",
-		KeyDevinLoginRejected:     "Devin 로그인이 거부되었습니다. devin auth login을 다시 실행하세요",
-		KeyDevinUnsupportedLogin:  "이 Devin 로그인에는 구독 할당량이 없습니다",
 		KeyQuotaOnlyOff:           "사용 안 함",
 		KeyQuotaOnlyRefreshing:    "할당량을 읽는 중…",
 		KeyQuotaOnlyNoData:        "아직 할당량 데이터가 없습니다",
@@ -209,15 +154,13 @@ var quotaOnlyTables = map[Language]map[Key]string{
 		KeyQuotaOnlyParseFailed:   "할당량 응답을 읽지 못했습니다",
 		KeyQuotaOnlyRefreshFailed: "할당량을 읽지 못했습니다",
 		KeyQuotaOnlyDetails:       "할당량 세부 정보",
+		KeyQuotaOnlyEstimated:     "추정",
 		KeyQuotaOnlyCycleFallback: "오늘 사용량이 없어 현재 주기를 표시합니다.",
 	},
 	Japanese: {
 		KeyProviderDroid:          "Droid",
-		KeyProviderDevin:          "Devin",
 		KeyDroidEnable:            "Droid のクォータ監視を有効にする",
 		KeyDroidHint:              "このコンピュータの droid CLI のログインでクォータを読み取ります。ログインの更新や変更は行いません。",
-		KeyDevinEnable:            "Devin のクォータ監視を有効にする",
-		KeyDevinHint:              "このコンピュータの Devin CLI のログインで Devin のクォータを読み取ります。ログインは変更しません。",
 		KeyDroidNotInstalled:      "Droid がインストールされていません",
 		KeyDroidInstallHint:       "droid CLI をインストールしてログインすると、Factory Droid のクォータを確認できます。",
 		KeyDroidOpenInstallGuide:  "Droid のインストールガイドを開く",
@@ -229,13 +172,6 @@ var quotaOnlyTables = map[Language]map[Key]string{
 		KeyDroidStandard:          "Standard",
 		KeyDroidExtraUsage:        "追加利用の残高",
 		KeyDroidSpeedInfo:         "Droid の出力速度は、各セッションの出力トークン数をアシスタントのアクティブ時間で割った値のため、最初のトークンまでの待ち時間を含みます。",
-		KeyDevinNotInstalled:      "Devin CLI がインストールされていません",
-		KeyDevinInstallHint:       "Devin CLI をインストールし（Devin Desktop の Install Devin CLI）、devin auth login を実行すると Devin のクォータを確認できます。",
-		KeyDevinOpenInstallGuide:  "Devin CLI のガイドを開く",
-		KeyDevinNotLoggedIn:       "Devin CLI にログインしていません",
-		KeyDevinLoginUnreadable:   "Devin CLI の認証情報を読み取れません",
-		KeyDevinLoginRejected:     "Devin のログインが拒否されました。devin auth login を再実行してください",
-		KeyDevinUnsupportedLogin:  "この Devin ログインにはサブスクリプションのクォータがありません",
 		KeyQuotaOnlyOff:           "無効",
 		KeyQuotaOnlyRefreshing:    "クォータを読み込み中…",
 		KeyQuotaOnlyNoData:        "クォータのデータはまだありません",
@@ -243,15 +179,13 @@ var quotaOnlyTables = map[Language]map[Key]string{
 		KeyQuotaOnlyParseFailed:   "クォータの応答を読み取れません",
 		KeyQuotaOnlyRefreshFailed: "クォータを取得できませんでした",
 		KeyQuotaOnlyDetails:       "クォータの詳細",
+		KeyQuotaOnlyEstimated:     "推定",
 		KeyQuotaOnlyCycleFallback: "今日の使用量がないため、今の周期を表示しています。",
 	},
 	Russian: {
 		KeyProviderDroid:          "Droid",
-		KeyProviderDevin:          "Devin",
 		KeyDroidEnable:            "Включить мониторинг квоты Droid",
 		KeyDroidHint:              "Читает квоту по входу droid CLI на этом компьютере. Вход не обновляется и не изменяется.",
-		KeyDevinEnable:            "Включить мониторинг квоты Devin",
-		KeyDevinHint:              "Читает квоту Devin по входу Devin CLI на этом компьютере. Вход не изменяется.",
 		KeyDroidNotInstalled:      "Droid не установлен",
 		KeyDroidInstallHint:       "Установите droid CLI и войдите, чтобы видеть квоту Factory Droid.",
 		KeyDroidOpenInstallGuide:  "Открыть руководство по установке Droid",
@@ -263,13 +197,6 @@ var quotaOnlyTables = map[Language]map[Key]string{
 		KeyDroidStandard:          "Standard",
 		KeyDroidExtraUsage:        "Баланс доп. использования",
 		KeyDroidSpeedInfo:         "Для Droid скорость вывода рассчитывается как отношение выходных токенов сессии к активному времени ассистента и поэтому включает ожидание первого токена.",
-		KeyDevinNotInstalled:      "Devin CLI не установлен",
-		KeyDevinInstallHint:       "Установите Devin CLI (в Devin Desktop: Install Devin CLI) и выполните devin auth login, чтобы видеть квоту Devin.",
-		KeyDevinOpenInstallGuide:  "Открыть руководство Devin CLI",
-		KeyDevinNotLoggedIn:       "Вход в Devin CLI не выполнен",
-		KeyDevinLoginUnreadable:   "Не удалось прочитать учётные данные Devin CLI",
-		KeyDevinLoginRejected:     "Вход Devin отклонён; снова выполните devin auth login",
-		KeyDevinUnsupportedLogin:  "У этого входа Devin нет квоты подписки",
 		KeyQuotaOnlyOff:           "Отключено",
 		KeyQuotaOnlyRefreshing:    "Чтение квоты…",
 		KeyQuotaOnlyNoData:        "Данных о квоте пока нет",
@@ -277,15 +204,13 @@ var quotaOnlyTables = map[Language]map[Key]string{
 		KeyQuotaOnlyParseFailed:   "Не удалось разобрать ответ о квоте",
 		KeyQuotaOnlyRefreshFailed: "Не удалось получить квоту",
 		KeyQuotaOnlyDetails:       "Подробности квоты",
+		KeyQuotaOnlyEstimated:     "оценка",
 		KeyQuotaOnlyCycleFallback: "Сегодня нет использования; показан текущий цикл.",
 	},
 	French: {
 		KeyProviderDroid:          "Droid",
-		KeyProviderDevin:          "Devin",
 		KeyDroidEnable:            "Activer le suivi du quota Droid",
 		KeyDroidHint:              "Lit le quota avec la connexion de la CLI droid de cet ordinateur, sans la renouveler ni la modifier.",
-		KeyDevinEnable:            "Activer le suivi du quota Devin",
-		KeyDevinHint:              "Lit le quota Devin avec la connexion de la CLI Devin de cet ordinateur, sans la modifier.",
 		KeyDroidNotInstalled:      "Droid n’est pas installé",
 		KeyDroidInstallHint:       "Installez la CLI droid et connectez-vous pour voir le quota Factory Droid.",
 		KeyDroidOpenInstallGuide:  "Ouvrir le guide d’installation de Droid",
@@ -297,13 +222,6 @@ var quotaOnlyTables = map[Language]map[Key]string{
 		KeyDroidStandard:          "Standard",
 		KeyDroidExtraUsage:        "Solde d’usage supplémentaire",
 		KeyDroidSpeedInfo:         "Pour Droid, la vitesse de sortie correspond aux jetons produits par session divisés par le temps d’activité de l’assistant ; elle inclut donc l’attente du premier jeton.",
-		KeyDevinNotInstalled:      "La CLI Devin n’est pas installée",
-		KeyDevinInstallHint:       "Installez la CLI Devin (Install Devin CLI dans Devin Desktop) et lancez devin auth login pour voir le quota Devin.",
-		KeyDevinOpenInstallGuide:  "Ouvrir le guide de la CLI Devin",
-		KeyDevinNotLoggedIn:       "Non connecté à la CLI Devin",
-		KeyDevinLoginUnreadable:   "Impossible de lire les identifiants de la CLI Devin",
-		KeyDevinLoginRejected:     "La connexion Devin a été refusée ; relancez devin auth login",
-		KeyDevinUnsupportedLogin:  "Cette connexion Devin n’a pas de quota d’abonnement",
 		KeyQuotaOnlyOff:           "Désactivé",
 		KeyQuotaOnlyRefreshing:    "Lecture du quota…",
 		KeyQuotaOnlyNoData:        "Aucune donnée de quota pour le moment",
@@ -311,6 +229,7 @@ var quotaOnlyTables = map[Language]map[Key]string{
 		KeyQuotaOnlyParseFailed:   "Impossible de lire la réponse du quota",
 		KeyQuotaOnlyRefreshFailed: "Impossible de lire le quota",
 		KeyQuotaOnlyDetails:       "Détails du quota",
+		KeyQuotaOnlyEstimated:     "estimation",
 		KeyQuotaOnlyCycleFallback: "Aucune utilisation aujourd’hui ; affichage du cycle en cours.",
 	},
 }

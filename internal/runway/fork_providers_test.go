@@ -3,7 +3,6 @@ package runway
 import (
 	"context"
 	"fmt"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,39 +25,20 @@ func (*forkGemini) SetOnChange(func())                               {}
 func TestForkProvidersCoexistWithGemini(t *testing.T) {
 	s, _ := newService(t, newFake(t), func(o *Options) {
 		o.Gemini = &forkGemini{}
-		o.Cursor = &fakeCursor{}
 		o.Copilot = &fakeCopilot{}
+		o.Droid = &fakeQuotaOnly{state: QuotaOnlyState{Availability: QuotaOnlyReady}}
 	})
 	p := s.Preferences()
 	p.SelectedProvider = store.ProviderGemini
 	s.SetPreferences(p)
 	settle(t, s)
 	snap := s.Snapshot()
-	if snap.Gemini.Availability != GeminiReady || snap.Cursor.Availability != CursorReady || snap.Copilot.Availability != CopilotReady {
+	if snap.Gemini.Availability != GeminiReady || snap.Copilot.Availability != CopilotReady || snap.Droid.Availability != QuotaOnlyReady {
 		t.Fatal("snapshot lost an upstream or fork provider")
 	}
 	if len(snap.StatusBar.Components) != 1 || snap.StatusBar.Components[0].Cells[0].Percent != "67%" {
 		t.Fatal("Gemini status bar lost its provider state")
 	}
-}
-
-type forkCursorProbe struct {
-	fakeCursor
-	state      CursorState
-	forced     atomic.Int32
-	authorized atomic.Int32
-}
-
-func (c *forkCursorProbe) State(time.Time) CursorState { return c.state }
-func (c *forkCursorProbe) Refresh(ctx context.Context, force bool) error {
-	if force {
-		c.forced.Add(1)
-	}
-	return c.fakeCursor.Refresh(ctx, force)
-}
-func (c *forkCursorProbe) Authorize(context.Context) error {
-	c.authorized.Add(1)
-	return nil
 }
 
 type forkCopilotProbe struct {
@@ -69,20 +49,16 @@ type forkCopilotProbe struct {
 func (c *forkCopilotProbe) State(time.Time) CopilotState { return c.state }
 
 func TestForkRefreshKeepsAuthorizationAndForceBoundaries(t *testing.T) {
-	cursor := &forkCursorProbe{state: CursorState{Availability: CursorReady}}
 	copilot := &fakeCopilot{}
+	droid := &fakeQuotaOnly{state: QuotaOnlyState{Availability: QuotaOnlyReady}}
 	s, _ := newService(t, newFake(t), func(o *Options) {
-		o.Cursor, o.Copilot = cursor, copilot
-		o.Preferences.CursorMonitoringEnabled = true
+		o.Copilot, o.Droid = copilot, droid
 		o.Preferences.CopilotMonitoringEnabled = true
+		o.Preferences.DroidMonitoringEnabled = true
 	})
-	refreshAll(t, s) // A forced full refresh still respects Cursor's interval.
-	if cursor.count.Load() != 1 || copilot.count.Load() != 1 || cursor.forced.Load() != 0 || cursor.authorized.Load() != 0 {
-		t.Fatal("full refresh changed fork refresh or authorization semantics")
-	}
-	wait(t, s.RefreshCursor(true))
-	if cursor.forced.Load() != 1 || cursor.authorized.Load() != 0 {
-		t.Fatal("explicit refresh must force quota without authorizing")
+	refreshAll(t, s)
+	if copilot.count.Load() != 1 || len(droid.calls()) != 1 || droid.calls()[0] {
+		t.Fatal("full refresh changed fork refresh semantics")
 	}
 }
 
@@ -95,26 +71,22 @@ func TestForkQuotaResetKeepsProviderSemantics(t *testing.T) {
 		{ResetsAt: now.Add(-2 * time.Minute)},
 		{ResetsAt: now.Add(-3 * time.Minute)},
 	}
-	for _, provider := range []store.Provider{store.ProviderCursor, store.ProviderCopilot} {
-		for _, enabled := range []bool{false, true} {
-			for _, stale := range []bool{false, true} {
-				t.Run(fmt.Sprintf("%s/enabled=%t/stale=%t", provider, enabled, stale), func(t *testing.T) {
-					s, _ := newService(t, newFake(t), func(o *Options) {
-						o.Cursor = &forkCursorProbe{state: CursorState{Meters: meters, Stale: stale}}
-						o.Copilot = &forkCopilotProbe{state: CopilotState{Meters: meters, Stale: stale}}
-						o.Preferences.SelectedProvider = provider
-						o.Preferences.CursorMonitoringEnabled = enabled
-						o.Preferences.CopilotMonitoringEnabled = enabled
-					})
-					var want time.Time
-					if enabled && (provider == store.ProviderCursor || !stale) {
-						want = now.Add(-3 * time.Minute)
-					}
-					if got := s.NextDueQuotaReset(after, now); !got.Equal(want) {
-						t.Fatalf("due reset = %v, want %v", got, want)
-					}
+	for _, enabled := range []bool{false, true} {
+		for _, stale := range []bool{false, true} {
+			t.Run(fmt.Sprintf("copilot/enabled=%t/stale=%t", enabled, stale), func(t *testing.T) {
+				s, _ := newService(t, newFake(t), func(o *Options) {
+					o.Copilot = &forkCopilotProbe{state: CopilotState{Meters: meters, Stale: stale}}
+					o.Preferences.SelectedProvider = store.ProviderCopilot
+					o.Preferences.CopilotMonitoringEnabled = enabled
 				})
-			}
+				var want time.Time
+				if enabled && !stale {
+					want = now.Add(-3 * time.Minute)
+				}
+				if got := s.NextDueQuotaReset(after, now); !got.Equal(want) {
+					t.Fatalf("due reset = %v, want %v", got, want)
+				}
+			})
 		}
 	}
 }

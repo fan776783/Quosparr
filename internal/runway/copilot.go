@@ -4,8 +4,11 @@ import (
 	"context"
 	"time"
 
+	"github.com/licoy/quosparr/internal/cachehit"
 	"github.com/licoy/quosparr/internal/l10n"
+	"github.com/licoy/quosparr/internal/speed"
 	"github.com/licoy/quosparr/internal/store"
+	"github.com/licoy/quosparr/internal/usage"
 )
 
 type CopilotAvailability int
@@ -27,6 +30,11 @@ type CopilotState struct {
 	Accounts                []CopilotAccount
 	Meters                  []Meter
 	Lines                   []DetailLine
+	Cost                    *usage.Summary
+	CostRange               store.CostRange
+	Speed                   *speed.Report
+	SpeedError              string
+	SpeedSessionCache       map[string]cachehit.Totals
 	UpdatedAt               time.Time
 	Refreshing, Stale       bool
 	NeedsAuthorization      bool
@@ -42,12 +50,17 @@ func (s CopilotState) LiveMeters() []Meter {
 	return s.Meters
 }
 
-// CopilotProvider follows the same lock rules as ClaudeProvider. There is no
-// RefreshLocal: this integration does not read editor conversations.
+// CopilotProvider follows the same lock rules as ClaudeProvider.
 type CopilotProvider interface {
 	State(time.Time) CopilotState
 	Refresh(context.Context, bool) error
 	SetOnChange(func())
+}
+
+// CopilotLocalProvider is optionally implemented by a CopilotProvider that
+// scans local Copilot CLI session logs for API-equivalent cost and speed.
+type CopilotLocalProvider interface {
+	RefreshLocal(context.Context) error
 }
 
 func (s *Service) RefreshCopilot(force bool) <-chan struct{} {
@@ -59,6 +72,23 @@ func (s *Service) RefreshCopilot(force bool) <-chan struct{} {
 		return closedChan()
 	}
 	return s.run(func() { _ = c.Refresh(s.root, force); s.publish() })
+}
+
+// RefreshCopilotLocal rescans local Copilot session cost and speed without
+// touching the remote quota API.
+func (s *Service) RefreshCopilotLocal() <-chan struct{} {
+	s.mu.Lock()
+	c := s.opts.Copilot
+	wanted := s.prefs.CopilotMonitoringEnabled
+	s.mu.Unlock()
+	if c == nil || !wanted {
+		return closedChan()
+	}
+	local, ok := c.(CopilotLocalProvider)
+	if !ok {
+		return closedChan()
+	}
+	return s.run(func() { _ = local.RefreshLocal(s.root); s.publish() })
 }
 
 // AuthorizeCopilot is a foreground action, separate from all refresh paths.

@@ -804,8 +804,9 @@ func TestPanelProvidersAreGoOnlyAndLenient(t *testing.T) {
 	for raw, want := range map[string][]Provider{
 		`["grok","codex","codex"]`: {ProviderCodex, ProviderGrok},
 		`["claude","gemini"]`:      {ProviderClaude, ProviderGemini},
-		`["claude","cursor"]`:      {ProviderClaude, ProviderCursor},
-		`["cursor"]`:               {ProviderCursor},
+		`["claude","copilot"]`:     {ProviderClaude, ProviderCopilot},
+		`["copilot"]`:              {ProviderCopilot},
+		`["cursor","devin"]`:       nil,
 		`["future-provider"]`:      nil,
 		`[]`:                       nil,
 		`"codex"`:                  nil,

@@ -22,5 +22,5 @@ func (p Preferences) CopilotCredentialSource() string {
 	}
 }
 func (p Provider) QuotaOnly() bool {
-	return p == ProviderCursor || p == ProviderCopilot || p == ProviderDroid || p == ProviderDevin
+	return p == ProviderCopilot || p == ProviderDroid
 }

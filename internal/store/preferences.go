@@ -123,7 +123,6 @@ type Preferences struct {
 	// ShowsSkills is Go-only: the skills module, on by default and written
 	// only when turned off.
 	ShowsSkills bool `json:"showsSkills"`
-	CursorPreferences
 	CopilotPreferences
 	QuotaOnlyPreferences
 	// FloatingWindow is Go-only: the desktop floating window, omitted while

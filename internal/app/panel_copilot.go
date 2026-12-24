@@ -1,11 +1,12 @@
 package app
 
 import (
+	"time"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/licoy/quosparr/internal/l10n"
 	"github.com/licoy/quosparr/internal/runway"
 	"github.com/licoy/quosparr/internal/store"
-	"time"
 )
 
 const copilotUsageURL = "https://github.com/settings/copilot/features"
@@ -19,6 +20,7 @@ func (s *Settings) SetCopilotSource(source string) bool {
 func (s *Settings) SetCopilotAccount(id string) bool {
 	return s.Update(func(p *store.Preferences) { p.CopilotAccountID = id })
 }
+
 func copilotIdentityRow(c *ui.Context, l l10n.Localizer, p store.Preferences, s runway.CopilotState) {
 	ui.Row(c).Gap(8).Padding(8, 0, 0, 0).Children(func() {
 		name := s.Email
@@ -31,11 +33,45 @@ func copilotIdentityRow(c *ui.Context, l l10n.Localizer, p store.Preferences, s 
 		}
 	})
 }
+
 func copilotAuthorizationButton(c *ui.Context, l l10n.Localizer, s runway.CopilotState, authorize func()) {
 	if s.NeedsAuthorization && accentButton(c, icPlug, l.Copilot("authorize"), s.Refreshing || authorize == nil).Clicked() && authorize != nil {
 		authorize()
 	}
 }
+
+func panelCopilotBody(c *ui.Context, l l10n.Localizer, prefs store.Preferences, snap runway.Snapshot, acts PanelActions, state *panelState) {
+	first := true
+	if !prefs.CopilotMonitoringEnabled {
+		panelCopilotQuota(c, l, prefs, snap.Copilot, acts, &first, state)
+		return
+	}
+	snap.Provider = store.ProviderCopilot
+	if v, ok := forkProviderView(l, snap, prefs.APICostSummaryRange); ok {
+		snap.Codex = v
+	}
+	for _, m := range store.NormalizeModuleOrder(prefs.MainPanelModuleOrder) {
+		switch m {
+		case store.ModuleQuota:
+			if prefs.ShowsQuotaSummary {
+				panelCopilotQuota(c, l, prefs, snap.Copilot, acts, &first, state)
+			}
+		case store.ModuleSpeedAnalysis:
+			if prefs.ShowsSpeedAnalysis {
+				panelForkSpeed(c, l, snap, store.ProviderCopilot, snap.Copilot.Speed, snap.Copilot.SpeedError, acts, &first, state)
+			}
+		case store.ModuleCacheAnalysis:
+			if prefs.ShowsCacheAnalysis {
+				panelQuotaOnlyCache(c, l, snap, acts, &first, state)
+			}
+		case store.ModuleAPICost:
+			if prefs.ShowsCostSummary {
+				panelCost(c, l, snap, acts, &first, state)
+			}
+		}
+	}
+}
+
 func panelCopilotQuota(c *ui.Context, l l10n.Localizer, p store.Preferences, s runway.CopilotState, acts PanelActions, first *bool, st *panelState) {
 	sectionBlock(c, first, func() {
 		spec := sectionSpec{title: l.Text(l10n.KeyProviderCopilot), refreshing: s.Refreshing}
@@ -59,10 +95,7 @@ func panelCopilotQuota(c *ui.Context, l l10n.Localizer, p store.Preferences, s r
 				quotaRow(c.Key("copilot-"+m.Title), l, m, time.Now(), false, quotaView{reset: st.resetSwitch(p.QuotaResetTimeFormat), mode: p.QuotaDisplayMode})
 			}
 			for _, line := range s.Lines {
-				ui.Row(c).Gap(8).Children(func() {
-					ui.Text(c, line.Title).FontSize(fsCaption).Grow(1).Basis(0)
-					ui.Text(c, line.Value).FontSize(fsCaption).FontFeatures("tnum")
-				})
+				quotaLineRow(c, line)
 			}
 		})
 		if len(s.Meters) == 0 && len(s.Lines) == 0 && s.LastError == "" {
@@ -76,7 +109,9 @@ func panelCopilotQuota(c *ui.Context, l l10n.Localizer, p store.Preferences, s r
 		}
 	})
 }
-func copilotAccountKind() int { return len(store.Providers()) + 1 }
+
+func copilotAccountKind() int { return len(store.Providers()) }
+
 func renderCopilotAccountsPage(c *ui.Context, u *settingsUI, f *accountForm, rt *liveApp) bool {
 	if f.kind != copilotAccountKind() {
 		return false

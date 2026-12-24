@@ -34,13 +34,8 @@ func quotaOnlyModularSnapshot() runway.Snapshot {
 	r.NoTTFT = true
 	snap.Droid.Speed = r
 	snap.Droid.Cost = costSum
-	snap.Devin = runway.QuotaOnlyState{
-		Availability: runway.QuotaOnlyReady,
-		Name:         "Ada",
-		Meters:       []runway.Meter{{Title: "Daily", WindowMinutes: runway.DailyMinutes, RemainingPercent: 60, UsedPercent: 40, Source: runway.SourceStandard}},
-		Speed:        speedFixture(),
-		Cost:         costSum,
-	}
+	snap.Copilot.Speed = speedFixture()
+	snap.Copilot.Cost = costSum
 	return snap
 }
 
@@ -48,7 +43,7 @@ func TestPanelQuotaOnlyBodyModuleOrderAndToggles(t *testing.T) {
 	l := l10n.New(l10n.English)
 	snap := quotaOnlyModularSnapshot()
 
-	for _, provider := range []store.Provider{store.ProviderDroid, store.ProviderDevin} {
+	for _, provider := range []store.Provider{store.ProviderDroid, store.ProviderCopilot} {
 		t.Run(string(provider)+"/order_and_disclosures", func(t *testing.T) {
 			a, tt := newPanel(t, func(p *store.Preferences) {
 				enableQuotaOnly(p)
@@ -72,8 +67,8 @@ func TestPanelQuotaOnlyBodyModuleOrderAndToggles(t *testing.T) {
 			tt.Frame()
 
 			quotaAnchor := "Standard · 5-hour"
-			if provider == store.ProviderDevin {
-				quotaAnchor = "Daily"
+			if provider == store.ProviderCopilot {
+				quotaAnchor = "AI Credits"
 			}
 			costRect, ok1 := tt.Find(l.Text(l10n.KeyApiCost))
 			cacheRect, ok2 := tt.Find(tx(l, xCacheTitle))
@@ -124,13 +119,17 @@ func TestPanelQuotaOnlyBodyModuleOrderAndToggles(t *testing.T) {
 			_, tt := newPanel(t, func(p *store.Preferences) {
 				p.SelectedProvider = provider
 				p.DroidMonitoringEnabled = false
-				p.DevinMonitoringEnabled = false
+				p.CopilotMonitoringEnabled = false
 				p.ShowsSpeedAnalysis = true
 				p.ShowsCacheAnalysis = true
 				p.ShowsCostSummary = true
 			}, snap, PanelActions{})
-			if !tt.HasText(l.Text(quotaOnlyEnableKey(provider))) {
-				t.Fatalf("opt-in button missing; texts %q", tt.Texts())
+			wantBtn := l.Text(l10n.KeyDroidEnable)
+			if provider == store.ProviderCopilot {
+				wantBtn = l.Copilot("enable")
+			}
+			if !tt.HasText(wantBtn) {
+				t.Fatalf("opt-in button %q missing; texts %q", wantBtn, tt.Texts())
 			}
 			for _, hidden := range []string{tx(l, xSpeedTitle), tx(l, xCacheTitle), l.Text(l10n.KeyApiCost)} {
 				if tt.HasText(hidden) {
@@ -140,11 +139,13 @@ func TestPanelQuotaOnlyBodyModuleOrderAndToggles(t *testing.T) {
 		})
 	}
 
-	// forkProviderView populates CostText / CostSubtitle / CostLines for Droid.
-	snap.Provider = store.ProviderDroid
-	v, ok := forkProviderView(l, snap, store.CostRangeToday)
-	if !ok || v.CostText == "" || v.DisplayedCost == nil || v.Cost == nil {
-		t.Fatalf("forkProviderView(Droid) = (%+v, %v)", v, ok)
+	// forkProviderView populates CostText / CostSubtitle / CostLines for Droid and Copilot.
+	for _, provider := range []store.Provider{store.ProviderDroid, store.ProviderCopilot} {
+		snap.Provider = provider
+		v, ok := forkProviderView(l, snap, store.CostRangeToday)
+		if !ok || v.CostText == "" || v.DisplayedCost == nil || v.Cost == nil {
+			t.Fatalf("forkProviderView(%s) = (%+v, %v)", provider, v, ok)
+		}
 	}
 }
 
@@ -156,36 +157,36 @@ func TestForkRefreshEverythingAndSyncsCacheSummary(t *testing.T) {
 		{store.ProviderCodex, true},
 		{store.ProviderGemini, true},
 		{store.ProviderDroid, true},
-		{store.ProviderDevin, true},
-		{store.ProviderCopilot, false},
-		{store.ProviderCursor, false},
+		{store.ProviderCopilot, true},
 	} {
 		if got := forkSyncsCacheSummary(tc.p); got != tc.want {
 			t.Errorf("forkSyncsCacheSummary(%s) = %v, want %v", tc.p, got, tc.want)
 		}
 	}
 
-	var sections []runway.Section
-	var cacheQueries atomic.Int32
-	acts := PanelActions{
-		RefreshSection: func(sec runway.Section) { sections = append(sections, sec) },
-		QueryCache: func(context.Context, store.Provider, CostQuery) (cachehit.Report, error) {
-			cacheQueries.Add(1)
-			return cachehit.Report{}, nil
-		},
+	for _, provider := range []store.Provider{store.ProviderDroid, store.ProviderCopilot} {
+		var sections []runway.Section
+		var cacheQueries atomic.Int32
+		acts := PanelActions{
+			RefreshSection: func(sec runway.Section) { sections = append(sections, sec) },
+			QueryCache: func(context.Context, store.Provider, CostQuery) (cachehit.Report, error) {
+				cacheQueries.Add(1)
+				return cachehit.Report{}, nil
+			},
+		}
+		a, _ := newPanel(t, func(p *store.Preferences) {
+			enableQuotaOnly(p)
+			p.SelectedProvider = provider
+			p.ShowsCacheAnalysis = true
+		}, quotaOnlyModularSnapshot(), acts)
+		if !forkRefreshEverything(a, acts) {
+			t.Fatalf("forkRefreshEverything returned false for %s", provider)
+		}
+		if len(sections) != 2 || sections[0] != runway.SectionQuota || sections[1] != runway.SectionAPICost {
+			t.Fatalf("%s refreshed sections = %v, want [quota apiCost]", provider, sections)
+		}
+		waitSpeedCond(t, string(provider)+" cache summary query", func() bool { return cacheQueries.Load() > 0 })
 	}
-	a, _ := newPanel(t, func(p *store.Preferences) {
-		enableQuotaOnly(p)
-		p.SelectedProvider = store.ProviderDroid
-		p.ShowsCacheAnalysis = true
-	}, quotaOnlyModularSnapshot(), acts)
-	if !forkRefreshEverything(a, acts) {
-		t.Fatal("forkRefreshEverything returned false for Droid")
-	}
-	if len(sections) != 2 || sections[0] != runway.SectionQuota || sections[1] != runway.SectionAPICost {
-		t.Fatalf("Droid refreshed sections = %v, want [quota apiCost]", sections)
-	}
-	waitSpeedCond(t, "Droid cache summary query", func() bool { return cacheQueries.Load() > 0 })
 }
 
 func TestPanelQuotaOnlyCacheTodayFallback(t *testing.T) {
@@ -264,7 +265,7 @@ func TestPanelQuotaOnlyCacheTodayFallback(t *testing.T) {
 		}
 		a, tt := newPanel(t, func(p *store.Preferences) {
 			enableQuotaOnly(p)
-			p.SelectedProvider = store.ProviderDevin
+			p.SelectedProvider = store.ProviderCopilot
 			p.ShowsQuotaSummary = false
 			p.ShowsSpeedAnalysis = false
 			p.ShowsCostSummary = false

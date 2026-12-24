@@ -93,9 +93,7 @@ func panelStatusLines(c *ui.Context, l l10n.Localizer, prefs store.Preferences, 
 	switch prefs.SelectedProvider {
 	case store.ProviderCopilot:
 		message, failure = "", snap.Copilot.LastError
-	case store.ProviderCursor:
-		message, failure = "", snap.Cursor.LastError
-	case store.ProviderDroid, store.ProviderDevin:
+	case store.ProviderDroid:
 		// The quota section shows the state itself.
 		message, failure = "", ""
 	case store.ProviderGrok:

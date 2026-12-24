@@ -82,6 +82,9 @@ func vendorCandidates(trimmed, lower string) []string {
 		}
 		add(swapDigitSep(base, '.', '-'))
 		add(swapDigitSep(base, '-', '.'))
+		if rest, ok := strings.CutPrefix(base, "gemini-4-"); ok && rest != "" {
+			add("gemini-" + rest)
+		}
 	}
 	for _, base := range []string{lower, stripped} {
 		if base == "" {

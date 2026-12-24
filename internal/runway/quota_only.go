@@ -12,14 +12,10 @@ import (
 	"github.com/licoy/quosparr/internal/usage/decimal"
 )
 
-// DailyMinutes is the length of Devin's daily window.
-const DailyMinutes = 24 * 60
+// quotaOnlyPreferredWindows put the shortest standard window of Droid first.
+var quotaOnlyPreferredWindows = []int{FiveHourMinutes, WeeklyMinutes}
 
-// quotaOnlyPreferredWindows put the shortest standard window of Droid and
-// Devin first.
-var quotaOnlyPreferredWindows = []int{FiveHourMinutes, DailyMinutes, WeeklyMinutes}
-
-// QuotaOnlyAvailability is the state of Droid or Devin.
+// QuotaOnlyAvailability is the state of Droid.
 type QuotaOnlyAvailability int
 
 // QuotaOnlyAvailability values.
@@ -96,17 +92,14 @@ type QuotaOnlyLocalProvider interface {
 }
 
 func (s *Service) quotaOnly(p store.Provider) QuotaOnlyProvider {
-	switch p {
-	case store.ProviderDroid:
+	if p == store.ProviderDroid {
 		return s.opts.Droid
-	case store.ProviderDevin:
-		return s.opts.Devin
 	}
 	return nil
 }
 
-// RefreshQuotaOnly refreshes Droid or Devin while its monitoring is on; a
-// non-forced refresh also needs the provider to be shown.
+// RefreshQuotaOnly refreshes Droid while its monitoring is on; a non-forced
+// refresh also needs the provider to be shown.
 func (s *Service) RefreshQuotaOnly(p store.Provider, force bool) <-chan struct{} {
 	s.mu.Lock()
 	q := s.quotaOnly(p)

@@ -12,21 +12,17 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/licoy/quosparr/internal/cachehit"
-	"github.com/licoy/quosparr/internal/devin"
+	"github.com/licoy/quosparr/internal/copilot"
 	"github.com/licoy/quosparr/internal/droid"
 	"github.com/licoy/quosparr/internal/l10n"
 	"github.com/licoy/quosparr/internal/pricing"
 	"github.com/licoy/quosparr/internal/runway"
 	"github.com/licoy/quosparr/internal/speed"
-	"github.com/licoy/quosparr/internal/sqliteruntime"
 	"github.com/licoy/quosparr/internal/store"
 	"github.com/licoy/quosparr/internal/usage"
 	"github.com/licoy/quosparr/internal/usage/decimal"
@@ -36,7 +32,8 @@ var quotaOnlyNow = time.Date(2026, 11, 21, 8, 0, 0, 0, time.UTC)
 
 func quotaOnlyPrefs() store.Preferences {
 	p := store.DefaultPreferences()
-	p.DroidMonitoringEnabled, p.DevinMonitoringEnabled = true, true
+	p.DroidMonitoringEnabled = true
+	p.CopilotMonitoringEnabled = true
 	return p
 }
 
@@ -156,43 +153,6 @@ func TestDroidBridgeStates(t *testing.T) {
 	}
 }
 
-func TestDevinBridgeReadsQuotaAndRelabels(t *testing.T) {
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"userStatus":{"name":"Ada","email":"ada@example.com","planStatus":{"planInfo":{"planName":"Pro","billingStrategy":"BILLING_STRATEGY_QUOTA"},
-"dailyQuotaRemainingPercent":60,"weeklyQuotaRemainingPercent":81,"dailyQuotaResetAtUnix":"1795248000","weeklyQuotaResetAtUnix":"1795334400"}}}`))
-	}))
-	defer srv.Close()
-	dir := t.TempDir()
-	creds := "windsurf_api_key = \"devin-synthetic\"\napi_server_url = \"" + srv.URL + "\"\n"
-	if err := os.WriteFile(devin.CredentialsPath(dir), []byte(creds), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	src := &devinSource{dir: dir, client: devin.Client{HTTP: srv.Client(), Version: "test"}}
-	b := newQuotaOnlyBridge(store.ProviderDevin, src, quotaOnlyPrefs(), []string{"en"})
-	if err := b.Refresh(context.Background(), false); err != nil {
-		t.Fatal(err)
-	}
-	st := b.State(quotaOnlyNow)
-	if st.Availability != runway.QuotaOnlyReady || st.Plan != "Pro" || len(st.Meters) != 2 ||
-		st.Meters[0].Title != "Daily" || st.Meters[0].RemainingPercent != 60 || st.Meters[1].WindowMinutes != runway.WeeklyMinutes {
-		t.Fatalf("state %+v", st)
-	}
-	p := quotaOnlyPrefs()
-	p.Language = store.LanguageSimplifiedChinese
-	b.setPreferences(p, nil)
-	if got := b.State(quotaOnlyNow).Meters[0].Title; got != l10n.New(l10n.SimplifiedChinese).Text(l10n.KeyHeatmapDaily) {
-		t.Fatalf("relabelled title %q", got)
-	}
-	if strings.Contains(b.State(quotaOnlyNow).LastError, "devin-synthetic") {
-		t.Fatal("key in state")
-	}
-	_ = os.Remove(devin.CredentialsPath(dir))
-	_ = b.Refresh(context.Background(), false)
-	if st := b.State(quotaOnlyNow); st.Availability != runway.QuotaOnlyNotLoggedIn || len(st.Meters) != 0 {
-		t.Fatalf("signed out: %+v", st)
-	}
-}
-
 func TestQuotaOnlyBridgeMonitoringSwitch(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), ".factory")
 	writeDroidLogin(t, dir, "ada@example.com", quotaOnlyNow.Add(time.Hour))
@@ -239,44 +199,48 @@ func TestQuotaOnlyCostWindow(t *testing.T) {
 	pastReset := now.Add(-time.Hour)
 
 	droidDetail := &droid.Limits{Standard: droid.Pool{Weekly: &droid.Window{UsedPercent: 51, EndsAt: futureReset}}}
-	devinDetail := &devin.Status{Weekly: &devin.Window{RemainingPercent: 80, ResetsAt: futureReset}}
 
-	for _, tc := range []struct {
-		provider store.Provider
-		detail   any
-	}{
-		{store.ProviderDroid, droidDetail},
-		{store.ProviderDevin, devinDetail},
-	} {
-		cur := quotaOnlyCostWindow(tc.provider, store.CostRangeCurrent, tc.detail, now)
-		if !cur.Start.Equal(futureReset.Add(-week)) || !cur.End.Equal(now) {
-			t.Fatalf("%s current = %+v", tc.provider, cur)
-		}
-		prev := quotaOnlyCostWindow(tc.provider, store.CostRangePrevious, tc.detail, now)
-		if !prev.End.Equal(cur.Start) || !prev.Start.Equal(cur.Start.Add(-week)) {
-			t.Fatalf("%s previous = %+v", tc.provider, prev)
-		}
-		today := quotaOnlyCostWindow(tc.provider, store.CostRangeToday, tc.detail, now)
-		if today != usage.Today(now, time.Local).Window {
-			t.Fatalf("%s today = %+v", tc.provider, today)
-		}
-		month := quotaOnlyCostWindow(tc.provider, store.CostRangeThisMonth, tc.detail, now)
-		if month != usage.ThisMonth(now, time.Local).Window {
-			t.Fatalf("%s month = %+v", tc.provider, month)
-		}
+	cur := quotaOnlyCostWindow(store.ProviderDroid, store.CostRangeCurrent, droidDetail, now)
+	if !cur.Start.Equal(futureReset.Add(-week)) || !cur.End.Equal(now) {
+		t.Fatalf("droid current = %+v", cur)
+	}
+	prev := quotaOnlyCostWindow(store.ProviderDroid, store.CostRangePrevious, droidDetail, now)
+	if !prev.End.Equal(cur.Start) || !prev.Start.Equal(cur.Start.Add(-week)) {
+		t.Fatalf("droid previous = %+v", prev)
+	}
+	today := quotaOnlyCostWindow(store.ProviderDroid, store.CostRangeToday, droidDetail, now)
+	if today != usage.Today(now, time.Local).Window {
+		t.Fatalf("droid today = %+v", today)
+	}
+	month := quotaOnlyCostWindow(store.ProviderDroid, store.CostRangeThisMonth, droidDetail, now)
+	if month != usage.ThisMonth(now, time.Local).Window {
+		t.Fatalf("droid month = %+v", month)
 	}
 
 	expiredDroid := &droid.Limits{Standard: droid.Pool{Weekly: &droid.Window{EndsAt: pastReset}}}
-	expiredDevin := &devin.Status{Weekly: &devin.Window{ResetsAt: pastReset}}
-	for _, detail := range []any{nil, expiredDroid, expiredDevin} {
+	for _, detail := range []any{nil, expiredDroid} {
 		cur := quotaOnlyCostWindow(store.ProviderDroid, store.CostRangeCurrent, detail, now)
 		if !cur.Start.Equal(now.Add(-week)) || !cur.End.Equal(now) {
 			t.Fatalf("fallback current %v = %+v", detail, cur)
 		}
-		prev := quotaOnlyCostWindow(store.ProviderDevin, store.CostRangePrevious, detail, now)
+		prev := quotaOnlyCostWindow(store.ProviderDroid, store.CostRangePrevious, detail, now)
 		if !prev.Start.Equal(now.Add(-2*week)) || !prev.End.Equal(now.Add(-week)) {
 			t.Fatalf("fallback previous %v = %+v", detail, prev)
 		}
+	}
+
+	// Copilot follows monthly reset when available, falling back to calendar month.
+	copReset := time.Date(2026, 12, 1, 0, 0, 0, 0, time.Local)
+	copCur := copilotCostWindow(store.CostRangeCurrent, copReset, now)
+	if !copCur.Start.Equal(copReset.AddDate(0, -1, 0)) || !copCur.End.Equal(now) {
+		t.Fatalf("copilot current = %+v", copCur)
+	}
+	copPrev := copilotCostWindow(store.CostRangePrevious, copReset, now)
+	if !copPrev.Start.Equal(copCur.Start.AddDate(0, -1, 0)) || !copPrev.End.Equal(copCur.Start) {
+		t.Fatalf("copilot previous = %+v", copPrev)
+	}
+	if copFallback := copilotCostWindow(store.CostRangeCurrent, time.Time{}, now); copFallback != usage.ThisMonth(now, time.Local).Window {
+		t.Fatalf("copilot fallback current = %+v", copFallback)
 	}
 }
 
@@ -525,99 +489,55 @@ func TestDroidBridgeIncludesCoreModelsWhenCorePoolAbsent(t *testing.T) {
 	}
 }
 
-func TestDevinBridgeCostCacheAndDetailQuery(t *testing.T) {
+func TestCopilotBridgeLocalCostCacheAndSpeed(t *testing.T) {
 	pinQuotaOnlyLocalUTC(t)
-	if err := sqliteruntime.Load(); err != nil {
+	home := t.TempDir()
+	cliDir := filepath.Join(home, ".copilot")
+	sessDir := filepath.Join(cliDir, "session-state", "sess-1")
+	if err := os.MkdirAll(sessDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// Daily reset 12h ahead, weekly reset 5d ahead relative to quotaOnlyNow.
-	dailyReset := quotaOnlyNow.Add(12 * time.Hour).Unix()
-	weeklyReset := quotaOnlyNow.Add(5 * 24 * time.Hour).Unix()
-	statusJSON := `{"userStatus":{"name":"Ada","email":"ada@example.com","planStatus":{"planInfo":{"planName":"Pro","billingStrategy":"BILLING_STRATEGY_QUOTA"},
-"dailyQuotaRemainingPercent":60,"weeklyQuotaRemainingPercent":81,"dailyQuotaResetAtUnix":"` +
-		strconv.FormatInt(dailyReset, 10) + `","weeklyQuotaResetAtUnix":"` + strconv.FormatInt(weeklyReset, 10) + `"}}}`
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(statusJSON))
-	}))
-	defer srv.Close()
-
-	dataDir := t.TempDir()
-	creds := "windsurf_api_key = \"devin-synthetic\"\napi_server_url = \"" + srv.URL + "\"\n"
-	if err := os.WriteFile(devin.CredentialsPath(dataDir), []byte(creds), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(sessDir, "workspace.yaml"), []byte("cwd: /tmp/copilot-proj\nname: Fix cache metrics\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	dbPath := devin.SessionDBPath(dataDir)
-	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
+	ev1 := `{"type":"session.usage_record","timestamp":"` + quotaOnlyNow.Add(-time.Hour).Format(time.RFC3339) + `","data":{"usage":{"model":"claude-opus-5.5","inputTokens":100000,"outputTokens":10000,"cacheReadTokens":80000,"cacheWriteTokens":0,"duration":4000,"timeToFirstTokenMs":1500,"copilotUsage":{"tokenDetails":[{"tokenType":"input","tokenCount":20000},{"tokenType":"cache_read","tokenCount":80000},{"tokenType":"output","tokenCount":10000}]}}}}`
+	ev2 := `{"type":"session.usage_record","timestamp":"` + quotaOnlyNow.Add(-48*time.Hour).Format(time.RFC3339) + `","data":{"usage":{"model":"claude-opus-5.5","inputTokens":100000,"outputTokens":10000,"cacheReadTokens":50000,"cacheWriteTokens":0,"duration":5000,"timeToFirstTokenMs":2000,"copilotUsage":{"tokenDetails":[{"tokenType":"input","tokenCount":50000},{"tokenType":"cache_read","tokenCount":50000},{"tokenType":"output","tokenCount":10000}]}}}}`
+	evPath := filepath.Join(sessDir, "events.jsonl")
+	if err := os.WriteFile(evPath, []byte(ev1+"\n"+ev2+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	db, err := sqlite.Open(context.Background(), dbPath, sqlite.OpenOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, stmt := range []string{
-		`CREATE TABLE sessions (id TEXT PRIMARY KEY, working_directory TEXT)`,
-		`CREATE TABLE message_nodes (session_id TEXT, chat_message TEXT, created_at INTEGER)`,
-		`INSERT INTO sessions(id, working_directory) VALUES ('s1', '/tmp/devin-proj')`,
-	} {
-		if _, err := db.Execute(context.Background(), stmt); err != nil {
-			t.Fatal(err)
-		}
-	}
-	msg1 := `{"role":"assistant","metadata":{"generation_model":"claude-opus-5-5-medium","created_at":"` + quotaOnlyNow.Add(-time.Hour).Format(time.RFC3339) + `","metrics":{"input_tokens":100000,"output_tokens":10000}}}`
-	msg2 := `{"role":"assistant","metadata":{"generation_model":"claude-opus-5-5-medium","created_at":"` + quotaOnlyNow.Add(-36*time.Hour).Format(time.RFC3339) + `","metrics":{"input_tokens":100000,"output_tokens":10000}}}`
-	for _, m := range []struct {
-		body string
-		ts   int64
-	}{{msg1, quotaOnlyNow.Add(-time.Hour).Unix()}, {msg2, quotaOnlyNow.Add(-36 * time.Hour).Unix()}} {
-		if _, err := db.Execute(context.Background(), `INSERT INTO message_nodes(session_id, chat_message, created_at) VALUES ('s1', ?, ?)`, m.body, m.ts); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	_ = os.Chtimes(evPath, quotaOnlyNow.Add(-time.Minute), quotaOnlyNow.Add(-time.Minute))
 
 	snap := testQuotaOnlyPricing(t, "1")
-	src := &devinSource{dir: dataDir, client: devin.Client{HTTP: srv.Client(), Version: "test"}}
-	b := newQuotaOnlyBridge(store.ProviderDevin, src, quotaOnlyPrefs(), []string{"en"})
-	b.dataDir = dataDir
+	p := quotaOnlyPrefs()
+	p.ShowsCostSummary = true
+	p.ShowsSpeedAnalysis = true
+	p.APICostSummaryRange = store.CostRangeCurrent
+	b := newCopilotBridge(home, p, []string{"en"})
+	b.cliDir = cliDir
 	b.now = func() time.Time { return quotaOnlyNow }
 	b.pricingSnapshot = func() pricing.Snapshot { return snap }
-
-	var scans atomic.Int32
-	b.eventsScanner = func(ctx context.Context, w usage.Window, now time.Time) ([]usage.PricedEvent, string, error) {
-		scans.Add(1)
-		return (devin.SessionScanner{DataDir: dataDir, Location: time.Local, PricingSnapshot: b.pricingSnapshot}).ScanEvents(ctx, w, now)
+	rem := 70.0
+	b.read = func(context.Context, string) ([]copilot.Auth, error) {
+		return []copilot.Auth{{ID: "u1", Login: "octo", Token: "tok"}}, nil
+	}
+	b.fetch = func(context.Context, copilot.Auth) (copilot.Snapshot, error) {
+		return copilot.Snapshot{Plan: "business", PercentRemaining: &rem, ResetsAt: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), UpdatedAt: quotaOnlyNow}, nil
 	}
 
-	if err := b.Refresh(context.Background(), false); err != nil {
+	if err := b.Refresh(context.Background(), true); err != nil {
 		t.Fatal(err)
-	}
-	if scans.Load() != 1 {
-		t.Fatalf("scans = %d, want 1", scans.Load())
 	}
 	st := b.State(quotaOnlyNow)
-	if len(st.WindowCosts) != 2 {
-		t.Fatalf("windowCosts = %+v, want 2", st.WindowCosts)
+	if st.Cost == nil || st.Cost.EstimatedUSD == nil || st.Cost.Totals.Turns != 2 {
+		t.Fatalf("copilot cost = %+v", st.Cost)
 	}
-	if st.WindowCosts[0].WindowMinutes != runway.DailyMinutes || st.WindowCosts[0].USD.String() != "0.75" {
-		t.Fatalf("daily windowCost = %+v", st.WindowCosts[0])
-	}
-	if st.WindowCosts[1].WindowMinutes != runway.WeeklyMinutes || st.WindowCosts[1].USD.String() != "1.5" {
-		t.Fatalf("weekly windowCost = %+v", st.WindowCosts[1])
+	if st.Speed == nil || st.Speed.Empty() || len(st.SpeedSessionCache) != 1 {
+		t.Fatalf("copilot speed = %+v, cache = %+v", st.Speed, st.SpeedSessionCache)
 	}
 
-	// Second Refresh with unchanged DB reuses cached WindowCosts without rescanning.
-	if err := b.Refresh(context.Background(), false); err != nil {
-		t.Fatal(err)
-	}
-	if scans.Load() != 1 {
-		t.Fatalf("unchanged DB triggered rescan: scans = %d", scans.Load())
-	}
-
-	// Detail query works for Devin & Droid and no longer returns errDetailUnavailable.
 	rt := &liveApp{
-		devinB: b,
+		copilotB: b,
 		droidB: func() *quotaOnlyBridge {
 			db := newDroidBridge(t.TempDir(), quotaOnlyPrefs(), []string{"en"})
 			db.pricingSnapshot = func() pricing.Snapshot { return snap }
@@ -628,26 +548,17 @@ func TestDevinBridgeCostCacheAndDetailQuery(t *testing.T) {
 	installDetailActions(rt, &actions)
 	rt.addForkPanelActions(&actions, nil)
 	for _, r := range store.CostRanges() {
-		sum, err := actions.QueryCost(context.Background(), store.ProviderDevin, CostQuery{Range: r})
+		sum, err := actions.QueryCost(context.Background(), store.ProviderCopilot, CostQuery{Range: r})
 		if err != nil {
-			t.Fatalf("devin range %s: %v", r, err)
+			t.Fatalf("copilot cost range %s: %v", r, err)
 		}
-		if r == store.CostRangeCurrent && (sum.EstimatedUSD == nil || sum.EstimatedUSD.String() != "1.5") {
-			t.Fatalf("devin detail current = %+v", sum)
+		if r == store.CostRangeToday && sum.Totals.Turns != 1 {
+			t.Fatalf("copilot today cost = %+v", sum)
 		}
 	}
-	custom, ok := usage.CustomRange(quotaOnlyNow.Add(-2*time.Hour), quotaOnlyNow, time.Local)
-	if !ok {
-		t.Fatal("invalid custom range")
-	}
-	if sum, err := actions.QueryCost(context.Background(), store.ProviderDevin, CostQuery{Custom: &custom}); err != nil || sum.Totals.Turns != 1 {
-		t.Fatalf("devin custom = %+v, %v", sum, err)
-	}
-	if _, err := actions.QueryCost(context.Background(), store.ProviderDroid, CostQuery{Range: store.CostRangeToday}); err != nil {
-		t.Fatalf("droid detail = %v", err)
-	}
-	if _, err := actions.QueryCost(context.Background(), store.ProviderCopilot, CostQuery{Range: store.CostRangeToday}); !errors.Is(err, errDetailUnavailable) {
-		t.Fatalf("copilot should stay unavailable, got %v", err)
+	cr, err := actions.QueryCache(context.Background(), store.ProviderCopilot, CostQuery{Range: store.CostRangeToday})
+	if err != nil || cr.Totals.InputTokens != 100000 || cr.Totals.CachedInputTokens != 80000 {
+		t.Fatalf("copilot today cache = (%+v, %v)", cr, err)
 	}
 }
 
@@ -655,7 +566,9 @@ func TestForkPanelActionsWrapQueryCost(t *testing.T) {
 	snap := testQuotaOnlyPricing(t, "1")
 	db := newDroidBridge(t.TempDir(), quotaOnlyPrefs(), []string{"en"})
 	db.pricingSnapshot = func() pricing.Snapshot { return snap }
-	rt := &liveApp{droidB: db}
+	cb := newCopilotBridge(t.TempDir(), quotaOnlyPrefs(), []string{"en"})
+	cb.pricingSnapshot = func() pricing.Snapshot { return snap }
+	rt := &liveApp{droidB: db, copilotB: cb}
 
 	var baseCalls []store.Provider
 	actions := PanelActions{
@@ -669,8 +582,8 @@ func TestForkPanelActionsWrapQueryCost(t *testing.T) {
 	if _, err := actions.QueryCost(context.Background(), store.ProviderDroid, CostQuery{Range: store.CostRangeToday}); err != nil {
 		t.Fatalf("droid QueryCost = %v", err)
 	}
-	if _, err := actions.QueryCost(context.Background(), store.ProviderCopilot, CostQuery{Range: store.CostRangeToday}); !errors.Is(err, errDetailUnavailable) {
-		t.Fatalf("copilot QueryCost = %v, want errDetailUnavailable", err)
+	if _, err := actions.QueryCost(context.Background(), store.ProviderCopilot, CostQuery{Range: store.CostRangeToday}); err != nil {
+		t.Fatalf("copilot QueryCost = %v", err)
 	}
 	sum, err := actions.QueryCost(context.Background(), store.ProviderCodex, CostQuery{Range: store.CostRangeToday})
 	if err != nil || sum.Source != usage.SourceLocalSessions || len(baseCalls) != 1 || baseCalls[0] != store.ProviderCodex {
@@ -698,7 +611,7 @@ func TestPanelQuotaOnlyRendersAPICostSection(t *testing.T) {
 	if !tt.HasText(l.Text(l10n.KeyApiCost)) {
 		t.Fatalf("standalone API cost section should be shown for Droid: %q", tt.Texts())
 	}
-	wantLine := "$12.50 / $50.00 · " + l.Text(l10n.KeyCursorEstimated)
+	wantLine := "$12.50 / $50.00 · " + l.Text(l10n.KeyQuotaOnlyEstimated)
 	if !tt.HasText(wantLine) || !tt.HasText(l.Text(l10n.KeyShowDetails)) {
 		t.Fatalf("window cost line or Show details missing for Droid: %q", tt.Texts())
 	}
@@ -804,16 +717,16 @@ func TestQuotaOnlyBridgeCostSummaryRangeAndToggle(t *testing.T) {
 
 func TestForkPanelActionsWrapQueryCache(t *testing.T) {
 	droidDir := t.TempDir()
-	devinDir := t.TempDir()
+	copilotDir := t.TempDir()
 	db := newDroidBridge(droidDir, quotaOnlyPrefs(), []string{"en"})
-	vb := newDevinBridge(devinDir, "test", quotaOnlyPrefs(), []string{"en"})
+	cb := newCopilotBridge(copilotDir, quotaOnlyPrefs(), []string{"en"})
 	db.cacheScanner = func(_ context.Context, _ usage.Window, _ time.Time) (cachehit.Report, error) {
 		return cachehit.Report{Totals: cachehit.Totals{InputTokens: 100, CachedInputTokens: 90, Samples: 1}}, nil
 	}
-	vb.cacheScanner = func(_ context.Context, _ usage.Window, _ time.Time) (cachehit.Report, error) {
+	cb.cacheScanner = func(_ context.Context, _ usage.Window, _ time.Time) (cachehit.Report, error) {
 		return cachehit.Report{Totals: cachehit.Totals{InputTokens: 200, CachedInputTokens: 150, Samples: 1}}, nil
 	}
-	rt := &liveApp{droidB: db, devinB: vb}
+	rt := &liveApp{droidB: db, copilotB: cb}
 
 	var baseCalls []store.Provider
 	actions := PanelActions{
@@ -828,12 +741,9 @@ func TestForkPanelActionsWrapQueryCache(t *testing.T) {
 	if err != nil || dr.Totals.CachedInputTokens != 90 {
 		t.Fatalf("droid QueryCache = (%+v, %v)", dr, err)
 	}
-	vr, err := actions.QueryCache(context.Background(), store.ProviderDevin, CostQuery{Range: store.CostRangeToday})
-	if err != nil || vr.Totals.CachedInputTokens != 150 {
-		t.Fatalf("devin QueryCache = (%+v, %v)", vr, err)
-	}
-	if _, err := actions.QueryCache(context.Background(), store.ProviderCopilot, CostQuery{Range: store.CostRangeToday}); !errors.Is(err, errInvalidCacheProvider) {
-		t.Fatalf("copilot QueryCache = %v, want errInvalidCacheProvider", err)
+	cpr, err := actions.QueryCache(context.Background(), store.ProviderCopilot, CostQuery{Range: store.CostRangeToday})
+	if err != nil || cpr.Totals.CachedInputTokens != 150 {
+		t.Fatalf("copilot QueryCache = (%+v, %v)", cpr, err)
 	}
 	cr, err := actions.QueryCache(context.Background(), store.ProviderCodex, CostQuery{Range: store.CostRangeToday})
 	if err != nil || cr.Totals.CachedInputTokens != 25 || len(baseCalls) != 1 || baseCalls[0] != store.ProviderCodex {

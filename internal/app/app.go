@@ -33,12 +33,10 @@ type PanelActions struct {
 	SwitchAccount  func(id string)
 	SelectProvider func(store.Provider)
 
-	// Fork-only action kept separate from upstream controls.
+	// Fork-only actions kept separate from upstream controls.
 	SetCopilotMonitoring func(bool)
 	AuthorizeCopilot     func()
-	SetCursorMonitoring  func(bool)
-	AuthorizeCursor      func()
-	// SetQuotaOnlyMonitoring turns Droid or Devin monitoring on or off.
+	// SetQuotaOnlyMonitoring turns Droid monitoring on or off.
 	SetQuotaOnlyMonitoring func(store.Provider, bool)
 	// PanelShown reports the panel opening and closing; the panel provider's
 	// local data loads only while it shows.

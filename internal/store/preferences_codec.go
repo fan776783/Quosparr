@@ -89,7 +89,6 @@ func readPreferences(r *reader) Preferences {
 	p.ShowsCacheAnalysis = r.bool("showsCacheAnalysis", p.ShowsCacheAnalysis)
 	p.ShowsCreditsBalance = r.bool("showsCreditsBalance", p.ShowsCreditsBalance)
 	p.ShowsSkills = r.bool("showsSkills", p.ShowsSkills)
-	p.CursorPreferences = readCursorPreferences(r)
 	p.CopilotPreferences = readCopilotPreferences(r)
 	p.QuotaOnlyPreferences = readQuotaOnlyPreferences(r)
 	p.FloatingWindow = readFloatingWindow(r, "floatingWindow")

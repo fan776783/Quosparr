@@ -505,8 +505,13 @@ func (s *Service) refreshPanelLocal() {
 	estimateDue := p.ShowsQuotaEstimateSummary && (s.est == nil || !s.now().Before(s.estAt.Add(s.refreshInterval())))
 	s.mu.Unlock()
 	if p.SelectedProvider.QuotaOnly() {
-		if (p.SelectedProvider == store.ProviderDroid || p.SelectedProvider == store.ProviderDevin) && (p.ShowsCostSummary || p.ShowsSpeedAnalysis) && p.MonitoringEnabled(p.SelectedProvider) {
-			s.RefreshQuotaOnlyLocal(p.SelectedProvider)
+		if (p.ShowsCostSummary || p.ShowsSpeedAnalysis) && p.MonitoringEnabled(p.SelectedProvider) {
+			switch p.SelectedProvider {
+			case store.ProviderDroid:
+				s.RefreshQuotaOnlyLocal(store.ProviderDroid)
+			case store.ProviderCopilot:
+				s.RefreshCopilotLocal()
+			}
 		}
 		return
 	}

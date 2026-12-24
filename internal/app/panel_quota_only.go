@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"math"
 	"strconv"
 	"time"
@@ -11,53 +12,47 @@ import (
 	"github.com/licoy/quosparr/internal/runway"
 	"github.com/licoy/quosparr/internal/speed"
 	"github.com/licoy/quosparr/internal/store"
+	"github.com/licoy/quosparr/internal/usage"
 	"github.com/licoy/quosparr/internal/usage/decimal"
 )
 
-// Install guides of the quota-only providers.
-const (
-	droidInstallGuideURL = "https://docs.factory.ai/cli/getting-started/overview"
-	devinInstallGuideURL = "https://docs.devin.ai/cli"
-)
+// Install guide of Droid.
+const droidInstallGuideURL = "https://docs.factory.ai/cli/getting-started/overview"
 
-// SetQuotaOnlyMonitoring turns Droid or Devin monitoring on or off.
+// SetQuotaOnlyMonitoring turns Droid monitoring on or off.
 func (s *Settings) SetQuotaOnlyMonitoring(provider store.Provider, on bool) bool {
 	return s.Update(func(p *store.Preferences) {
-		switch provider {
-		case store.ProviderDroid:
+		if provider == store.ProviderDroid {
 			p.DroidMonitoringEnabled = on
-		case store.ProviderDevin:
-			p.DevinMonitoringEnabled = on
 		}
 	})
 }
 
-// quotaOnlyState is the state of Droid or Devin in the snapshot.
-func quotaOnlyState(snap runway.Snapshot, p store.Provider) runway.QuotaOnlyState {
-	if p == store.ProviderDevin {
-		return snap.Devin
-	}
+// quotaOnlyState is the state of Droid in the snapshot.
+func quotaOnlyState(snap runway.Snapshot, _ store.Provider) runway.QuotaOnlyState {
 	return snap.Droid
 }
 
-func quotaOnlyEnableKey(p store.Provider) l10n.Key {
-	if p == store.ProviderDevin {
-		return l10n.KeyDevinEnable
-	}
-	return l10n.KeyDroidEnable
+func quotaOnlyEnableKey(_ store.Provider) l10n.Key { return l10n.KeyDroidEnable }
+
+func quotaOnlyHintKey(_ store.Provider) l10n.Key { return l10n.KeyDroidHint }
+
+func quotaLineRow(c *ui.Context, line runway.DetailLine) {
+	ui.Row(c).Gap(8).Children(func() {
+		ui.Text(c, line.Title).FontSize(fsCaption).Grow(1).Basis(0)
+		ui.Text(c, line.Value).FontSize(fsCaption).FontFeatures("tnum")
+	})
 }
 
-func quotaOnlyHintKey(p store.Provider) l10n.Key {
-	if p == store.ProviderDevin {
-		return l10n.KeyDevinHint
-	}
-	return l10n.KeyDroidHint
+func forkAccountTabs(c *ui.Context, l l10n.Localizer, selected *int, busy bool) bool {
+	providers := store.DisplayProviders()
+	return providerTabsOf(c, providers, selected, busy, providerTabLabelsSelected(l, providers, *selected)...)
 }
 
-// panelQuotaOnly is the quota section of Droid or Devin: the opt-in switch
-// while monitoring is off, else the meters, a warning when the last read
-// failed, and the plan and balances behind the info button. Each Droid
-// window also shows its own reset time.
+// panelQuotaOnly is the quota section of Droid: the opt-in switch while
+// monitoring is off, else the meters, a warning when the last read failed, and
+// the plan and balances behind the info button. Each Droid window also shows
+// its own reset time.
 func panelQuotaOnly(c *ui.Context, l l10n.Localizer, prefs store.Preferences, snap runway.Snapshot, p store.Provider, acts PanelActions, first *bool, st *panelState) {
 	q := quotaOnlyState(snap, p)
 	on := prefs.MonitoringEnabled(p)
@@ -94,13 +89,10 @@ func panelQuotaOnly(c *ui.Context, l l10n.Localizer, prefs store.Preferences, sn
 			now := time.Now()
 			for i, m := range q.Meters {
 				mc := c.Key(string(p) + "-" + m.Title)
-				switch {
-				case i == 0:
+				if i == 0 {
 					quotaRow(mc, l, m, now, false, quotaView{reset: rs, mode: prefs.QuotaDisplayMode})
-				case p == store.ProviderDroid:
+				} else {
 					slimMeterRow(mc, l, m, now, &rs)
-				default:
-					slimMeterRow(mc, l, m, now, nil)
 				}
 			}
 			if prefs.ShowsCostSummary {
@@ -131,7 +123,7 @@ func panelQuotaOnlyBody(c *ui.Context, l l10n.Localizer, prefs store.Preferences
 			}
 		case store.ModuleSpeedAnalysis:
 			if prefs.ShowsSpeedAnalysis {
-				panelQuotaOnlySpeed(c, l, snap, p, q, acts, &first, state)
+				panelForkSpeed(c, l, snap, p, q.Speed, q.SpeedError, acts, &first, state)
 			}
 		case store.ModuleCacheAnalysis:
 			if prefs.ShowsCacheAnalysis {
@@ -146,31 +138,32 @@ func panelQuotaOnlyBody(c *ui.Context, l l10n.Localizer, prefs store.Preferences
 }
 
 func forkProviderView(l l10n.Localizer, snap runway.Snapshot, displayRange store.CostRange) (runway.CodexView, bool) {
-	switch snap.Provider {
-	case store.ProviderCopilot:
-		return runway.CodexView{Meters: snap.Copilot.Meters}, true
-	case store.ProviderCursor:
-		return runway.CodexView{Meters: snap.Cursor.Meters}, true
-	case store.ProviderDroid, store.ProviderDevin:
-		q := quotaOnlyState(snap, snap.Provider)
+	build := func(meters []runway.Meter, cost *usage.Summary, costRange store.CostRange, sp *speed.Report, speedErr string) runway.CodexView {
 		v := runway.CodexView{
-			Meters:         q.Meters,
-			DisplayedCost:  q.Cost,
+			Meters:         meters,
+			DisplayedCost:  cost,
 			DisplayedRange: displayRange,
-			Cost:           q.Cost,
-			Speed:          q.Speed,
-			SpeedError:     q.SpeedError,
+			Cost:           cost,
+			Speed:          sp,
+			SpeedError:     speedErr,
 		}
-		if q.Cost != nil {
-			costRange := q.CostRange
-			if !costRange.Valid() {
-				costRange = displayRange
+		if cost != nil {
+			effective := costRange
+			if !effective.Valid() {
+				effective = displayRange
 			}
-			v.DisplayedRange = costRange
-			d := runway.DisplayCost(l, *q.Cost, costRange, "", time.Now())
+			v.DisplayedRange = effective
+			d := runway.DisplayCost(l, *cost, effective, "", time.Now())
 			v.CostText, v.CostSubtitle, v.CostLines = d.Text, d.Subtitle, d.Lines
 		}
-		return v, true
+		return v
+	}
+	switch snap.Provider {
+	case store.ProviderCopilot:
+		return build(snap.Copilot.Meters, snap.Copilot.Cost, snap.Copilot.CostRange, snap.Copilot.Speed, snap.Copilot.SpeedError), true
+	case store.ProviderDroid:
+		q := snap.Droid
+		return build(q.Meters, q.Cost, q.CostRange, q.Speed, q.SpeedError), true
 	}
 	return runway.CodexView{}, false
 }
@@ -240,17 +233,13 @@ func forkRefreshEverything(a *App, acts PanelActions) bool {
 	}
 	if acts.RefreshSection != nil {
 		acts.RefreshSection(runway.SectionQuota)
-		if p == store.ProviderDroid || p == store.ProviderDevin {
-			acts.RefreshSection(runway.SectionAPICost)
-		}
+		acts.RefreshSection(runway.SectionAPICost)
 	}
-	if p == store.ProviderDroid || p == store.ProviderDevin {
-		if prefs.ShowsCacheAnalysis && acts.QueryCache != nil {
-			resetForkCache(&a.panelState.forkCache)
-			a.startCacheSummary(acts)
-			if a.panelState.detail == store.ModuleCacheAnalysis && !a.panelState.cache.detail.isToday() {
-				a.startCacheDetail(a.panelState.cache.detail.queryValue(), acts)
-			}
+	if prefs.ShowsCacheAnalysis && acts.QueryCache != nil {
+		resetForkCache(&a.panelState.forkCache)
+		a.startCacheSummary(acts)
+		if a.panelState.detail == store.ModuleCacheAnalysis && !a.panelState.cache.detail.isToday() {
+			a.startCacheDetail(a.panelState.cache.detail.queryValue(), acts)
 		}
 	}
 	if a.panelState.detail == store.ModuleAPICost && a.panelState.cost.query != nil {
@@ -260,15 +249,15 @@ func forkRefreshEverything(a *App, acts PanelActions) bool {
 }
 
 func forkSyncsCacheSummary(p store.Provider) bool {
-	return !p.QuotaOnly() || p == store.ProviderDroid || p == store.ProviderDevin
+	return !p.QuotaOnly() || p == store.ProviderCopilot || p == store.ProviderDroid
 }
 
-// panelQuotaOnlySpeed draws the speed analysis summary of Droid or Devin.
-func panelQuotaOnlySpeed(c *ui.Context, l l10n.Localizer, snap runway.Snapshot, p store.Provider, q runway.QuotaOnlyState, acts PanelActions, first *bool, st *panelState) {
+// panelForkSpeed draws the speed analysis summary of Copilot or Droid.
+func panelForkSpeed(c *ui.Context, l l10n.Localizer, snap runway.Snapshot, p store.Provider, r *speed.Report, errText string, acts PanelActions, first *bool, st *panelState) {
 	snap.Provider = p
 	busy := sectionRefreshing(snap, runway.SectionSpeed)
 	title := tx(l, xSpeedTitle)
-	info := speedInfo(l, q.Speed)
+	info := speedInfo(l, r)
 	if p == store.ProviderDroid {
 		info = append(info, l.Text(l10n.KeyDroidSpeedInfo))
 	}
@@ -278,10 +267,10 @@ func panelQuotaOnlySpeed(c *ui.Context, l l10n.Localizer, snap runway.Snapshot, 
 			info: &sectionInfo{id: string(p) + "-speed-info", help: title, body: popoverBody(c, l, st, title, info...)},
 		})
 		switch {
-		case q.Speed != nil:
-			speedSummary(c, l, st, *q.Speed, q.SpeedError)
-		case q.SpeedError != "":
-			ui.Text(c, q.SpeedError).FontSize(fsCallout).TextColor(sys(c.Theme(), sysRed))
+		case r != nil:
+			speedSummary(c, l, st, *r, errText)
+		case errText != "":
+			ui.Text(c, errText).FontSize(fsCallout).TextColor(sys(c.Theme(), sysRed))
 		default:
 			sectionEmpty(c, l, busy)
 		}
@@ -292,35 +281,43 @@ func (a *App) forkDetailBody(c *ui.Context, l l10n.Localizer, prefs store.Prefer
 	if a.panelState.detail != store.ModuleSpeedAnalysis {
 		return false
 	}
+	var (
+		r     *speed.Report
+		errTx string
+		cache map[string]cachehit.Totals
+	)
 	p := prefs.SelectedProvider
-	if p != store.ProviderDroid && p != store.ProviderDevin {
+	switch p {
+	case store.ProviderCopilot:
+		r, errTx, cache = snap.Copilot.Speed, snap.Copilot.SpeedError, snap.Copilot.SpeedSessionCache
+	case store.ProviderDroid:
+		r, errTx, cache = snap.Droid.Speed, snap.Droid.SpeedError, snap.Droid.SpeedSessionCache
+	default:
 		return false
 	}
-	q := quotaOnlyState(snap, p)
 	ui.Scroll(c.Key("panel-detail-scroll")).Grow(1).TrackScroll(&a.panelState.detailScroll).Children(func() {
-		ui.Column(c).Padding(4, 0).Children(func() { quotaOnlySpeedDetail(c, l, p, q) })
+		ui.Column(c).Padding(4, 0).Children(func() { forkSpeedDetail(c, l, p, r, errTx, cache) })
 	})
 	return true
 }
 
-func quotaOnlySpeedDetail(c *ui.Context, l l10n.Localizer, p store.Provider, q runway.QuotaOnlyState) {
-	r := q.Speed
+func forkSpeedDetail(c *ui.Context, l l10n.Localizer, p store.Provider, r *speed.Report, errText string, cache map[string]cachehit.Totals) {
 	switch {
-	case r == nil && q.SpeedError != "":
-		ui.Text(c, q.SpeedError).FontSize(fsBody).TextColor(sys(c.Theme(), sysRed))
+	case r == nil && errText != "":
+		ui.Text(c, errText).FontSize(fsBody).TextColor(sys(c.Theme(), sysRed))
 		return
 	case r == nil:
 		calloutDim(c, l.Text(l10n.KeyNotLoaded)).FontSize(fsBody)
 		return
 	case r.Empty():
 		calloutDim(c, tx(l, xSpeedEmpty)).FontSize(fsBody)
-		speedError(c, q.SpeedError)
+		speedError(c, errText)
 		return
 	}
 	ui.Column(c).Gap(16).Children(func() {
 		speedModelTable(c, l, r.Groups, !r.NoTTFT)
-		quotaOnlySpeedSessionList(c, l, r.Sessions, q.SpeedSessionCache, !r.NoTTFT)
-		quotaOnlySpeedNote(c, l, p, *r, q.SpeedError)
+		quotaOnlySpeedSessionList(c, l, r.Sessions, cache, !r.NoTTFT)
+		quotaOnlySpeedNote(c, l, p, *r, errText)
 	})
 }
 
@@ -416,19 +413,19 @@ const (
 	// avoiding small-sample jitter near 0%.
 	quotaOnlyMinExtrapolateExactPercent = 2.0
 	// quotaOnlyMinExtrapolateIntPercent requires at least 5% usage on
-	// integer-only percentages (e.g. Devin), where ±0.5% rounding below 5%
-	// would introduce >10% extrapolation error.
+	// integer-only percentages, where ±0.5% rounding below 5% would introduce
+	// >10% extrapolation error.
 	quotaOnlyMinExtrapolateIntPercent = 5.0
 	// quotaOnlyMaxUnpricedShare suppresses linear total extrapolation when
-	// unpriced tokens (e.g. Devin swe-2*) reach at least 5% of window tokens,
-	// avoiding a misleadingly low estimated total.
+	// unpriced tokens reach at least 5% of window tokens, avoiding a
+	// misleadingly low estimated total.
 	quotaOnlyMaxUnpricedShare = 0.05
 )
 
-// quotaOnlyCostLines formats per-window local API-equivalent costs matching
-// Cursor's "used / estimated_total · Estimated" rows. Extrapolation uses the
-// exact fractional percentage when available and degrades to "used · partial"
-// when the percentage is too small or unpriced tokens are significant.
+// quotaOnlyCostLines formats per-window local API-equivalent costs as
+// "used / estimated_total · Estimated" rows. Extrapolation uses the exact
+// fractional percentage when available and degrades to "used · partial" when
+// the percentage is too small or unpriced tokens are significant.
 func quotaOnlyCostLines(l l10n.Localizer, meters []runway.Meter, costs []runway.QuotaOnlyWindowCost) []runway.DetailLine {
 	if len(meters) == 0 || len(costs) == 0 {
 		return nil
@@ -454,7 +451,7 @@ func quotaOnlyCostLines(l l10n.Localizer, meters []runway.Meter, costs []runway.
 			continue
 		}
 		if totalCents, ok := quotaOnlyExtrapolatedTotalCents(m, wc); ok {
-			val := quotaOnlyUSD(wc.USD) + " / " + cursorMoney(totalCents) + " · " + l.Text(l10n.KeyCursorEstimated)
+			val := quotaOnlyUSD(wc.USD) + " / " + quotaOnlyMoney(totalCents) + " · " + l.Text(l10n.KeyQuotaOnlyEstimated)
 			if wc.Partial {
 				val += " · " + l.Pricing("partial")
 			}
@@ -517,13 +514,15 @@ func findWindowCost(costs []runway.QuotaOnlyWindowCost, source runway.MeterSourc
 	return runway.QuotaOnlyWindowCost{}, false
 }
 
+func quotaOnlyMoney(cents int64) string { return fmt.Sprintf("$%d.%02d", cents/100, cents%100) }
+
 func quotaOnlyUSD(v decimal.Decimal) string {
 	f, _ := strconv.ParseFloat(v.String(), 64)
 	cents := int64(math.Round(f * 100))
 	if cents < 0 {
 		cents = 0
 	}
-	return cursorMoney(cents)
+	return quotaOnlyMoney(cents)
 }
 
 // quotaOnlyEmptyState explains why there is no reading and links the guide
@@ -542,23 +541,16 @@ func quotaOnlyEmptyState(c *ui.Context, l l10n.Localizer, p store.Provider, q ru
 		if q.Availability != runway.QuotaOnlyNotInstalled && q.Availability != runway.QuotaOnlyNotLoggedIn {
 			return
 		}
-		label, url := l.Text(l10n.KeyDroidOpenInstallGuide), droidInstallGuideURL
-		if p == store.ProviderDevin {
-			label, url = l.Text(l10n.KeyDevinOpenInstallGuide), devinInstallGuideURL
-		}
-		if linkButton(c, label).Clicked() {
-			c.OpenURL(url)
+		if linkButton(c, l.Text(l10n.KeyDroidOpenInstallGuide)).Clicked() {
+			c.OpenURL(droidInstallGuideURL)
 		}
 	})
 }
 
-func quotaOnlyEmptyCopy(l l10n.Localizer, p store.Provider, q runway.QuotaOnlyState) (title, detail string, icon *ui.SVG, tint func(*ui.Theme) ui.Color) {
+func quotaOnlyEmptyCopy(l l10n.Localizer, _ store.Provider, q runway.QuotaOnlyState) (title, detail string, icon *ui.SVG, tint func(*ui.Theme) ui.Color) {
 	secondary := func(t *ui.Theme) ui.Color { return inkSecondary(t) }
 	warn := func(t *ui.Theme) ui.Color { return sys(t, sysOrange) }
 	hint := l.Text(l10n.KeyDroidInstallHint)
-	if p == store.ProviderDevin {
-		hint = l.Text(l10n.KeyDevinInstallHint)
-	}
 	switch q.Availability {
 	case runway.QuotaOnlyLoading:
 		return l.Text(l10n.KeyQuotaOnlyRefreshing), "", icRefresh, secondary
@@ -616,12 +608,7 @@ func quotaOnlyIdentity(prefs store.Preferences, q runway.QuotaOnlyState) string 
 	return accountPrivate(prefs.AccountPrivacyModeEnabled, name)
 }
 
-func quotaOnlySignedOutKey(p store.Provider) l10n.Key {
-	if p == store.ProviderDevin {
-		return l10n.KeyDevinNotLoggedIn
-	}
-	return l10n.KeyDroidNotLoggedIn
-}
+func quotaOnlySignedOutKey(_ store.Provider) l10n.Key { return l10n.KeyDroidNotLoggedIn }
 
 // quotaOnlyIdentityRow shows the account and the plan, like Copilot's row:
 // there is no account library behind it.
@@ -661,26 +648,18 @@ func providerTabLabelsSelected(l l10n.Localizer, providers []store.Provider, sel
 	return labels
 }
 
-// Droid and Devin follow Copilot in the account tabs.
-func quotaOnlyAccountKind(p store.Provider) int {
-	if p == store.ProviderDevin {
-		return len(store.Providers()) + 3
-	}
-	return len(store.Providers()) + 2
+// Droid follows Copilot in the account tabs.
+func quotaOnlyAccountKind(_ store.Provider) int {
+	return len(store.Providers()) + 1
 }
 
-// renderQuotaOnlyAccountsPage is the Droid or Devin account tab: the
-// monitoring switch and the current login, read-only.
+// renderQuotaOnlyAccountsPage is the Droid account tab: the monitoring switch
+// and the current login, read-only.
 func renderQuotaOnlyAccountsPage(c *ui.Context, u *settingsUI, f *accountForm, rt *liveApp) bool {
-	var p store.Provider
-	switch f.kind {
-	case quotaOnlyAccountKind(store.ProviderDroid):
-		p = store.ProviderDroid
-	case quotaOnlyAccountKind(store.ProviderDevin):
-		p = store.ProviderDevin
-	default:
+	if f.kind != quotaOnlyAccountKind(store.ProviderDroid) {
 		return false
 	}
+	p := store.ProviderDroid
 	s, prefs, l := u.s, u.s.Prefs(), u.L()
 	q := quotaOnlyState(rt.svc.Snapshot(), p)
 	settingsGroup(c, l.Text(providerKey(p)), "", nil, func(row rowFunc) {

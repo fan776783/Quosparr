@@ -18,12 +18,18 @@ func quotaOnlyFixture() runway.Snapshot {
 		},
 		Details: []runway.DetailLine{{Title: "Plan", Value: "Team"}},
 	}
-	snap.Devin = runway.QuotaOnlyState{Availability: runway.QuotaOnlyNotInstalled, LastError: l10n.New(l10n.English).Text(l10n.KeyDevinNotInstalled)}
+	snap.Copilot = runway.CopilotState{
+		Availability: runway.CopilotReady, Email: "octocat", Plan: "business",
+		Meters: []runway.Meter{
+			{Title: "AI Credits", PreserveTitle: true, RemainingPercent: 68, UsedPercent: 32, Source: runway.SourceStandard},
+		},
+	}
 	return snap
 }
 
 func enableQuotaOnly(p *store.Preferences) {
-	p.DroidMonitoringEnabled, p.DevinMonitoringEnabled = true, true
+	p.DroidMonitoringEnabled = true
+	p.CopilotMonitoringEnabled = true
 }
 
 func TestPanelQuotaOnlyShowsOnlyItsQuota(t *testing.T) {
@@ -47,8 +53,10 @@ func TestPanelQuotaOnlyShowsOnlyItsQuota(t *testing.T) {
 
 func TestPanelQuotaOnlyEmptyStateAndPrivacy(t *testing.T) {
 	l := l10n.New(l10n.English)
-	_, tt := newPanel(t, func(p *store.Preferences) { enableQuotaOnly(p); p.SelectedProvider = store.ProviderDevin }, quotaOnlyFixture(), PanelActions{})
-	for _, want := range []string{l.Text(l10n.KeyDevinNotInstalled), l.Text(l10n.KeyDevinInstallHint), l.Text(l10n.KeyDevinOpenInstallGuide)} {
+	snap := quotaOnlyFixture()
+	snap.Droid = runway.QuotaOnlyState{Availability: runway.QuotaOnlyNotInstalled, LastError: l.Text(l10n.KeyDroidNotInstalled)}
+	_, tt := newPanel(t, func(p *store.Preferences) { enableQuotaOnly(p); p.SelectedProvider = store.ProviderDroid }, snap, PanelActions{})
+	for _, want := range []string{l.Text(l10n.KeyDroidNotInstalled), l.Text(l10n.KeyDroidInstallHint), l.Text(l10n.KeyDroidOpenInstallGuide)} {
 		if !tt.HasText(want) {
 			t.Fatalf("%q missing; texts %q", want, tt.Texts())
 		}
@@ -80,15 +88,17 @@ func TestPanelQuotaOnlyOffersOptIn(t *testing.T) {
 	l := l10n.New(l10n.English)
 	var got []bool
 	acts := PanelActions{SetQuotaOnlyMonitoring: func(p store.Provider, on bool) {
-		if p == store.ProviderDevin {
+		if p == store.ProviderDroid {
 			got = append(got, on)
 		}
 	}}
-	_, tt := newPanel(t, func(p *store.Preferences) { p.SelectedProvider = store.ProviderDevin }, quotaOnlyFixture(), acts)
-	if !tt.HasText(l.Text(l10n.KeyDevinHint)) || tt.HasText(l.Text(l10n.KeyDevinNotInstalled)) {
-		t.Fatalf("disabled Devin panel; texts %q", tt.Texts())
+	snap := quotaOnlyFixture()
+	snap.Droid = runway.QuotaOnlyState{Availability: runway.QuotaOnlyNotInstalled, LastError: l.Text(l10n.KeyDroidNotInstalled)}
+	_, tt := newPanel(t, func(p *store.Preferences) { p.SelectedProvider = store.ProviderDroid }, snap, acts)
+	if !tt.HasText(l.Text(l10n.KeyDroidHint)) || tt.HasText(l.Text(l10n.KeyDroidNotInstalled)) {
+		t.Fatalf("disabled Droid panel; texts %q", tt.Texts())
 	}
-	if err := tt.Click(l.Text(l10n.KeyDevinEnable)); err != nil || len(got) != 1 || !got[0] {
+	if err := tt.Click(l.Text(l10n.KeyDroidEnable)); err != nil || len(got) != 1 || !got[0] {
 		t.Fatalf("enable click %v %v", err, got)
 	}
 }

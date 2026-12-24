@@ -10,7 +10,7 @@ import (
 )
 
 // externalAccount is the one login of a provider without an account library
-// (Cursor, Copilot, Droid, Devin). Its card looks like a settings account
+// (Copilot, Droid). Its card looks like a settings account
 // row but reads the provider's state and offers no account actions.
 type externalAccount struct {
 	name, email, plan string

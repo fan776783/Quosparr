@@ -23,17 +23,11 @@ func sectionBlock(c *ui.Context, first *bool, body func()) {
 // panelBody follows the saved module order and provider support.
 func panelBody(c *ui.Context, l l10n.Localizer, prefs store.Preferences, snap runway.Snapshot, acts PanelActions, state *panelState) {
 	if prefs.SelectedProvider == store.ProviderCopilot {
-		first := true
-		panelCopilotQuota(c, l, prefs, snap.Copilot, acts, &first, state)
+		panelCopilotBody(c, l, prefs, snap, acts, state)
 		return
 	}
-	if prefs.SelectedProvider == store.ProviderCursor {
-		first := true
-		panelCursorQuota(c, l, prefs, snap.Cursor, acts, &first, state)
-		return
-	}
-	if p := prefs.SelectedProvider; p == store.ProviderDroid || p == store.ProviderDevin {
-		panelQuotaOnlyBody(c, l, prefs, snap, p, acts, state)
+	if prefs.SelectedProvider == store.ProviderDroid {
+		panelQuotaOnlyBody(c, l, prefs, snap, store.ProviderDroid, acts, state)
 		return
 	}
 	snap.Provider = prefs.SelectedProvider
@@ -147,9 +141,7 @@ func sectionRefreshing(snap runway.Snapshot, section runway.Section) bool {
 	switch snap.Provider {
 	case store.ProviderCopilot:
 		return snap.Copilot.Refreshing
-	case store.ProviderCursor:
-		return snap.Cursor.Refreshing
-	case store.ProviderDroid, store.ProviderDevin:
+	case store.ProviderDroid:
 		return quotaOnlyState(snap, snap.Provider).Refreshing
 	case store.ProviderGrok:
 		return snap.Grok.Refreshing

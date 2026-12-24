@@ -160,7 +160,7 @@ func (u *settingsUI) previewClaudeFile(f *accountForm, rt *liveApp) {
 func accountProviderHeader(c *ui.Context, u *settingsUI, f *accountForm) {
 	l := u.L()
 	ui.Row(c).Children(func() {
-		if cursorAccountTabs(c.Key("accounts-provider"), l, &f.kind, f.busy) {
+		if forkAccountTabs(c.Key("accounts-provider"), l, &f.kind, f.busy) {
 			f.mode, f.paste = "", ""
 			f.selection, f.api = nil, apiDraft{}
 		}

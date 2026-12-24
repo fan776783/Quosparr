@@ -100,7 +100,7 @@ func TestSummarizePricedEvents(t *testing.T) {
 		{Time: start.Add(26 * time.Hour), Model: "compactor", Project: "beta", Session: "s3", Totals: Totals{TotalTokens: 50, UncachedInputTokens: 40, OutputTokens: 10, Turns: 1}, UnpricedReason: "missing-price-rule:compactor"},
 	}
 
-	sum := SummarizePricedEvents(events, w, loc, "Devin", "devin-v1", now)
+	sum := SummarizePricedEvents(events, w, loc, "Copilot CLI", "copilot-v1", now)
 	if sum.Source != SourceLocalSessions || sum.Confidence != ConfidencePartiallyPriced {
 		t.Fatalf("source=%s confidence=%s", sum.Source, sum.Confidence)
 	}
@@ -123,7 +123,7 @@ func TestSummarizePricedEvents(t *testing.T) {
 	if len(sum.ProjectRows) != 2 || sum.ProjectRows[0].Name != "alpha" || sum.ProjectRows[1].Name != "beta" {
 		t.Fatalf("projects = %+v", sum.ProjectRows)
 	}
-	if len(sum.ClientRows) != 1 || sum.ClientRows[0].Name != "Devin" {
+	if len(sum.ClientRows) != 1 || sum.ClientRows[0].Name != "Copilot CLI" {
 		t.Fatalf("clients = %+v", sum.ClientRows)
 	}
 	wantWarnings := []string{"missing-price-rule:compactor", "unknown-model:swe-2-medium"}

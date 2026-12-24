@@ -183,10 +183,10 @@ func (rt *liveApp) pricingVersion(provider store.Provider) string {
 		return snapshot.ProviderVersion("anthropic")
 	case store.ProviderGemini:
 		return geminiPriceVersion(snapshot)
+	case store.ProviderCopilot:
+		return usage.VendorPricingVersion("copilot-snapshot", snapshot)
 	case store.ProviderDroid:
 		return usage.VendorPricingVersion("droid-snapshot", snapshot)
-	case store.ProviderDevin:
-		return usage.VendorPricingVersion("devin-snapshot", snapshot)
 	}
 	return snapshot.ProviderVersion("openai")
 }

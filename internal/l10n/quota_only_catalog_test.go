@@ -7,7 +7,7 @@ func TestQuotaOnlyCatalogComplete(t *testing.T) {
 	for _, key := range allKeys {
 		seen[key] = true
 	}
-	for _, key := range append(append([]Key(nil), cursorKeys...), copilotKeys...) {
+	for _, key := range copilotKeys {
 		seen[key] = true
 	}
 	for _, key := range quotaOnlyKeys {
