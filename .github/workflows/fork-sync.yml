@@ -62,7 +62,7 @@ jobs:
     if: github.repository == 'fan776783/Quosparr' && needs.plan.outputs.needed == 'true'
     permissions:
       contents: write
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 90
     outputs:
       version: ${{ steps.merge.outputs.version }}

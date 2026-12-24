@@ -67,6 +67,8 @@ xcrun swiftc -swift-version 5 -O -emit-library \
 VERSION="$(plutil -extract CFBundleShortVersionString raw "$CONTENTS/Info.plist")"
 BUILD="$(plutil -extract CFBundleVersion raw "$CONTENTS/Info.plist")"
 HOST_ID="$(plutil -extract CFBundleIdentifier raw "$CONTENTS/Info.plist")"
+ONLY_ACTIVE_ARCH=YES
+[[ "$ARCH" == "$(uname -m)" ]] || ONLY_ACTIVE_ARCH=NO
 CLANG_MODULE_CACHE_PATH="$WORK/widget-module-cache" \
 SWIFTPM_MODULECACHE_OVERRIDE="$WORK/widget-module-cache" \
 xcodebuild -project "$ROOT/WidgetExtension/QuosparrWidget.xcodeproj" \
@@ -78,7 +80,7 @@ xcodebuild -project "$ROOT/WidgetExtension/QuosparrWidget.xcodeproj" \
   RUNWAY_APP_GROUP_ID=group.com.quosparr.app \
   RUNWAY_WIDGET_DISPLAY_NAME=Quosparr RUNWAY_WIDGET_STORAGE_MODE=local \
   MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD" \
-  CODE_SIGNING_ALLOWED=NO ARCHS="$ARCH" ONLY_ACTIVE_ARCH=YES \
+  CODE_SIGNING_ALLOWED=NO ARCHS="$ARCH" ONLY_ACTIVE_ARCH="$ONLY_ACTIVE_ARCH" \
   ENABLE_APP_SANDBOX=NO CODE_SIGN_ENTITLEMENTS= \
   CLANG_MODULE_CACHE_PATH="$WORK/widget-module-cache" \
   SWIFT_MODULE_CACHE_PATH="$WORK/widget-module-cache" build

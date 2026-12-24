@@ -156,8 +156,10 @@ class ForkWorkflowTests(unittest.TestCase):
                 self.assertIn(["gh", "release", "view", "v1.8.2-fork.1", "-R", "fan776783/Quosparr"], calls)
         jobs = self.workflows["fork-sync.yml"]["jobs"]
         self.assertEqual(jobs["plan"]["runs-on"], "ubuntu-latest")
+        self.assertEqual(jobs["sync"]["runs-on"], "macos-26-intel")
         self.assertEqual(jobs["sync"]["needs"], "plan")
         self.assertIn("needs.plan.outputs.needed == 'true'", jobs["sync"]["if"])
+        self.assertEqual(self.workflows["fork-ci.yml"]["jobs"]["fork-checks"]["runs-on"], "ubuntu-latest")
 
     def test_windows_upload_verifies_before_publishing_manifest_last(self):
         result, calls, _ = self.invoke_windows_release("Upload Windows release assets")
