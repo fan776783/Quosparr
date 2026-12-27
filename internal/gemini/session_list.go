@@ -34,8 +34,13 @@ type sessionRoot struct {
 	client string
 }
 
-// SessionRoots are the data roots the scanner reads and DeleteManaged trusts:
-// the desktop App's and the CLI's.
+// external reports a root of an ACP client: another program owns it and may
+// be using it unseen, so its conversations are only read.
+func (r sessionRoot) external() bool { return r.client == SessionClientACP }
+
+// SessionRoots are the data roots the scanner reads: the desktop App's, the
+// CLI's and those of the ACP clients found. DeleteManaged trusts only the
+// first two.
 func (s SessionScanner) SessionRoots() []string {
 	roots := s.sessionRoots()
 	out := make([]string, len(roots))
@@ -46,7 +51,8 @@ func (s SessionScanner) SessionRoots() []string {
 }
 
 // SessionClientOf names the client owning one of SessionRoots
-// (SessionClientApp or SessionClientCLI), "" for any other path.
+// (SessionClientApp, SessionClientCLI or SessionClientACP), "" for any other
+// path.
 func (s SessionScanner) SessionClientOf(root string) string {
 	for _, r := range s.sessionRoots() {
 		if filepath.Clean(root) == r.path {
@@ -56,15 +62,18 @@ func (s SessionScanner) SessionClientOf(root string) string {
 	return ""
 }
 
+// sessionRoots lists each data root once: one reached again through a link
+// would count its conversations twice, so the first client keeps it.
 func (s SessionScanner) sessionRoots() []sessionRoot {
 	var roots []sessionRoot
 	seen := map[string]bool{}
 	add := func(path, client string) {
 		clean := filepath.Clean(path)
-		if clean == "" || seen[clean] {
+		real := sessionRealRoot(clean)
+		if seen[real] {
 			return
 		}
-		seen[clean] = true
+		seen[real] = true
 		roots = append(roots, sessionRoot{path: clean, client: client})
 	}
 	if geminiHome := strings.TrimSpace(s.GeminiHome); geminiHome != "" {
@@ -76,8 +85,8 @@ func (s SessionScanner) sessionRoots() []sessionRoot {
 			add(acp, SessionClientACP)
 		}
 	}
-	if userHome := strings.TrimSpace(s.Home); userHome != "" {
-		base := filepath.Join(filepath.Clean(userHome), ".t3", "userdata", "providers", "antigravity")
+	for _, t3 := range s.t3Homes() {
+		base := filepath.Join(t3, "userdata", "providers", "antigravity")
 		if entries, err := os.ReadDir(base); err == nil {
 			names := make([]string, 0, len(entries))
 			for _, e := range entries {
@@ -95,6 +104,36 @@ func (s SessionScanner) sessionRoots() []sessionRoot {
 		}
 	}
 	return roots
+}
+
+// sessionRealRoot is where a root keeps its conversations once links are
+// resolved, or the path itself while nothing is there.
+func sessionRealRoot(root string) string {
+	for _, path := range []string{filepath.Join(root, "conversations"), root} {
+		if real, err := filepath.EvalSymlinks(path); err == nil {
+			return real
+		}
+	}
+	return root
+}
+
+// t3Homes are the data directories of T3 Code: ~/.t3 and T3Home, where "~"
+// is the home directory as in T3 Code. A relative T3Home is ignored, since
+// it depends on where T3 Code was started.
+func (s SessionScanner) t3Homes() []string {
+	var homes []string
+	home := strings.TrimSpace(s.Home)
+	if home != "" {
+		homes = append(homes, filepath.Join(home, ".t3"))
+	}
+	custom := strings.TrimSpace(s.T3Home)
+	if home != "" && (custom == "~" || strings.HasPrefix(custom, "~/") || strings.HasPrefix(custom, `~\`)) {
+		custom = filepath.Join(home, custom[1:])
+	}
+	if filepath.IsAbs(custom) {
+		homes = append(homes, filepath.Clean(custom))
+	}
+	return homes
 }
 
 // sessionSummary is one conversation_summaries row. Every client keeps one
@@ -148,7 +187,8 @@ func (e sessionEntry) projectName() string {
 }
 
 // sessionList finds every conversation database, newest first, and counts
-// the files it cannot read (the older one-file .pb conversations).
+// what it cannot read: the older one-file .pb conversations, and the folder
+// of an ACP client as one.
 func (s SessionScanner) sessionList(ctx context.Context) ([]sessionEntry, int, error) {
 	var entries []sessionEntry
 	legacy := 0
@@ -164,6 +204,11 @@ func (s SessionScanner) sessionList(ctx context.Context) ([]sessionEntry, int, e
 		}
 		summaries[root.path] = rows
 		found, old, err := sessionListRoot(root)
+		if err != nil && root.external() {
+			// Another program's folder must not hide the App's and the CLI's.
+			legacy++
+			continue
+		}
 		if err != nil {
 			return nil, 0, err
 		}

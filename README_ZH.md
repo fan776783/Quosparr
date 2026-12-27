@@ -41,7 +41,7 @@ Quosparr 是面向 macOS、Windows、Linux 的原生菜单栏 / 系统托盘应�
 
 - 查看 Google Antigravity 返回的剩余额度、重置时间及可用的订阅档位。在设置的「服务商账号 › Gemini」中，自动读取按全局刷新间隔更新当前账号，手动刷新无需等待自动刷新间隔。安装官方 `agy` CLI 后仅刷新当前登录账号，批量刷新时其他账号保留上次读数。未安装 CLI 时，可主动开启直接使用凭据刷新单个或全部托管账号，Google 可能标记使用此选项的账号
 - 可通过浏览器登录 Google、导入当前登录、粘贴凭据 JSON 或导入账号文件。当前登录会自动加入，支持别名、排序与导出。浏览器登录会将账号加入账号库，仅在账号库为空且 Antigravity 尚未登录时将其设为当前账号。确认切换后会更新 Antigravity 登录。macOS 上正在运行的 Antigravity 桌面 App 可在切换时重启，Windows 与 Linux 上的 App 以及正在运行的 `agy` 需自行重新启动
-- 从 App 与 `agy` 的本机会话统计 Token 用量、API 等价成本、热力图、最近会话和速率分析。成本按 models.dev 价格估算：Gemini 模型用 Google 价格，Antigravity 中的 Claude 模型用 Anthropic 价格；没有内置价格表，价格目录同步后才显示成本，未知模型不给精确费用
+- 从 App、`agy` 与 T3 Code 等 ACP 客户端的本机会话统计 Token 用量、API 等价成本、热力图、最近会话和速率分析。成本按 models.dev 价格估算：Gemini 模型用 Google 价格，Antigravity 中的 Claude 模型用 Anthropic 价格；没有内置价格表，价格目录同步后才显示成本，未知模型不给精确费用
 
 **Grok**
 
@@ -60,7 +60,7 @@ Quosparr 是面向 macOS、Windows、Linux 的原生菜单栏 / 系统托盘应�
 - 查看今天、本周期、上周期、本月或自定义范围的 API 等价成本与 Token 用量
 - 年度 Token 用量图表，支持热力图、折线图和柱状图（按日 / 按周 / 累计）
 - Skills 页面列出各供应商的全局 skill，显示来源、是否被 CLI 加载以及与哪些 CLI 共享；可搜索、查看 `SKILL.md`、打开所在目录、在 CLI 自己的配置中启停（写入前备份）、复制或移动到其他 CLI（同名时不覆盖）、移到 Quosparr 的 Skill 回收站，并提示失效链接、嵌套与重名等问题，多数问题可一键修复，也可多选后批量删除或修复，执行前都会列出风险并请你确认；设置中的“Skill 管理”按供应商分页，可按状态与类型筛选，详情页展示安装来源、文件、frontmatter 及 GitHub 仓库或主页链接，回收站中的 skill 可恢复或移到系统回收站；设置中的“Skill 管理”还可从公开 GitHub 仓库（链接或 `owner/repo`）、本地文件夹或 zip 添加 skill：自动查找多级目录中的 skill，跳过版本控制、构建产物与系统文件，可选择要安装的 skill 及目标 CLI 或共享目录 `~/.agents/skills`，同名目录不覆盖；从 GitHub 添加的 skill 会记录来源并可检查更新，更新时以仓库最新版本替换，旧版本移入 Skill 回收站；Gemini 的 skill 来自 `~/.gemini/config/skills` 与 Antigravity App、`agy` 的其他用户 skill 目录，以及它们的内置与插件 skill；Antigravity 没有单个 skill 的开关，因此 Gemini skill 只显示状态、不提供启停，用户 skill 可移到 Skill 回收站，也可复制或移动到其他 CLI
-- 设置中的“会话管理”按供应商列出本机全部会话，可按标题、项目或 ID 搜索，按项目与日期范围筛选，详情页显示模型、Token 明细、API 等价成本、相关文件与对话预览；选中的会话确认后逐个移到系统回收站，不会永久删除，官方索引与数据库保持不变，派生统计随后按剩余日志重新计算；Gemini 例外：须先退出 Antigravity App 与 `agy` 才能删除其会话，Quosparr 先备份会话索引数据库，把会话文件移到系统回收站，再从该索引中移除对应条目，Gemini 会话暂不提供详情页
+- 设置中的“会话管理”按供应商列出本机全部会话，可按标题、项目或 ID 搜索，按项目与日期范围筛选，详情页显示模型、Token 明细、API 等价成本、相关文件与对话预览；选中的会话确认后逐个移到系统回收站，不会永久删除，官方索引与数据库保持不变，派生统计随后按剩余日志重新计算；Gemini 例外：须先退出 Antigravity App 与 `agy` 才能删除其会话，Quosparr 先备份会话索引数据库，把会话文件移到系统回收站，再从该索引中移除对应条目；T3 Code 等 ACP 客户端的会话只读列出，须在对应客户端中删除；Gemini 会话暂不提供详情页
 - 设置中的“MCP 管理”按供应商列出用户级全局 MCP 服务（Codex 与 Grok 的 `config.toml`、Claude 的 `.claude.json`、Gemini 由 Antigravity App 与 `agy` 共用的 `~/.gemini/config/mcp_config.json`），只显示脱敏后的命令、站点与结构摘要，不展示 env 与 headers 的值，除非你在添加时请求预览工具，否则不连接或启动任何服务；可通过表单或粘贴 JSON 向一个或多个 CLI 添加服务，同名服务保持不变，Gemini 只接受 stdio 与 HTTP 服务；可多选后删除，添加或删除前先备份到 `~/.quosparr/backups` 并保留其他配置，重启对应 CLI 后生效。Codex、Gemini 与 Grok 的服务另有启停开关，同样先备份再写入：Codex 写条目的 `enabled`，Gemini 写条目的 `disabled`，Grok 与其官方 CLI 一致，同时更新 `disabled_mcp_servers`；Claude Code 按项目记录 MCP 启停，因此 Claude 服务不提供开关。项目级、插件与企业托管的 MCP 不显示
 - 支持浅色、深色、跟随系统外观，以及 English、简体中文、繁體中文、한국어、日本語、Русский、Français
 - 内置在线更新，macOS 14+ 提供桌面组件
@@ -174,7 +174,7 @@ Linux 需要 GTK3、AppIndicator、支持托盘的桌面，以及可用的 Secre
 - **Claude 订阅用量**：来自未公开的 OAuth usage 端点，只表示当前 Claude 订阅，不写成官方计费接口。不读取浏览器 Cookie 或 Console API 账单，Desktop 配置档仅由上述独立且明确确认的功能管理
 - **Claude API 等价成本**：基于 Claude Code 本机会话日志和价格表 `anthropic-builtin-2026-10-14`。同一条回复按消息 ID 只计一次。缓存写入分为 5 分钟和 1 小时，Fast 档单独计价。未知模型不报告精确费用。按日统计使用本地时区
 - **Gemini 额度**：自动读取默认开启。Quosparr 读取已安装的 `agy` CLI 为当前 Antigravity 账号返回的 JSON 用量数据，并按返回字段显示额度，额度无法读取时保留上次读数。直接读取默认关闭，仅在未安装 CLI 且手动开启后生效，通过未公开的 Cloud Code 接口（`cloudcode-pa.googleapis.com` / `daily-cloudcode-pa.googleapis.com`）请求 `loadCodeAssist` 和 `retrieveUserQuotaSummary`，并经 Google OAuth（`oauth2.googleapis.com`）续期凭据，配额请求不为账号执行开通（onboarding）
-- **Gemini API 等价成本**：从 App（`~/.gemini/antigravity`）与 `agy`（`~/.gemini/antigravity-cli`）的本机会话数据库读取 Token 用量，始终读取私有临时副本；只按已同步的 models.dev 目录计价（Gemini 模型用 Google 价格，Claude 模型用 Anthropic 价格），Anthropic 缓存写入与未知模型不报告精确费用。加密会话计为无法读取
+- **Gemini API 等价成本**：从 App（`~/.gemini/antigravity`）、`agy`（`~/.gemini/antigravity-cli`）与 ACP 客户端（`~/.gemini/antigravity-acp`，以及 `~/.t3` 或 `$T3CODE_HOME` 中的 T3 Code 数据）的本机会话数据库读取 Token 用量，始终读取私有临时副本；只按已同步的 models.dev 目录计价（Gemini 模型用 Google 价格，Claude 模型用 Anthropic 价格），Anthropic 缓存写入与未知模型不报告精确费用。加密会话计为无法读取
 - **Grok 额度**：只使用官方 CLI chat-proxy `/v1/billing?format=credits` 接口；不读取浏览器 Cookie、不从本地日志伪造额度，也不混入 API 账单
 - **Grok API 等价成本**：基于本地 `turn_completed` 用量和价格表 `xai-builtin-2026-09-27`，区分输入、缓存、输出及长上下文价格；`costUsdTicks` 属于订阅额度记账，不作为 API 等价成本
 - **Codex 重置动态**：来自公开接口 [didcodexreset.com/api/status.json](https://didcodexreset.com/api/status.json)，非官方，仅供参考，可能延迟

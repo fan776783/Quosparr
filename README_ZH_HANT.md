@@ -41,7 +41,7 @@ Quosparr 是適用於 macOS、Windows、Linux 的原生選單列 / 系統匣應�
 
 - 查看 Google Antigravity 回傳的剩餘額度、重設時間及可用的訂閱方案。在設定的「服務商帳號 › Gemini」中，自動讀取依全域重新整理間隔更新目前帳號，手動重新整理無須等待自動重新整理間隔。安裝官方 `agy` CLI 後僅更新目前登入帳號，批次重新整理時其他帳號保留上次讀取結果。未安裝 CLI 時，可以主動開啟直接使用憑證更新單一或所有託管帳號，Google 可能標記使用此選項的帳號。
 - 可透過瀏覽器登入 Google、匯入目前登入、貼上憑證 JSON 或匯入帳號檔案。目前登入會自動加入，支援別名、排序與匯出。瀏覽器登入會將帳號加入帳號庫，僅在帳號庫為空且 Antigravity 尚未登入時將其設為目前帳號。確認切換後會更新 Antigravity 登入。macOS 上正在執行的 Antigravity 桌面 App 可在切換時重新啟動，Windows 與 Linux 上的 App 以及正在執行的 `agy` 需自行重新啟動。
-- 從 App 與 `agy` 的本機工作階段統計 token 用量、API 等價成本、熱力圖、最近工作階段與速率分析。成本依 models.dev 價格估算：Gemini 模型用 Google 價格，Antigravity 中的 Claude 模型用 Anthropic 價格；沒有內建價格表，價格目錄同步後才顯示成本，未知模型不給精確費用。
+- 從 App、`agy` 與 T3 Code 等 ACP 用戶端的本機工作階段統計 token 用量、API 等價成本、熱力圖、最近工作階段與速率分析。成本依 models.dev 價格估算：Gemini 模型用 Google 價格，Antigravity 中的 Claude 模型用 Anthropic 價格；沒有內建價格表，價格目錄同步後才顯示成本，未知模型不給精確費用。
 
 **Grok**
 
@@ -60,7 +60,7 @@ Quosparr 是適用於 macOS、Windows、Linux 的原生選單列 / 系統匣應�
 - 查看今天、本週期、上週期、本月或自訂範圍的 API 等價成本與 token 用量。
 - 年度 token 用量圖表，支援熱力圖、折線圖和長條圖（每日 / 每週 / 累計）。
 - Skills 頁面列出各供應商的全域 skill，顯示來源、是否被 CLI 載入以及與哪些 CLI 共用；可搜尋、檢視 `SKILL.md`、打開所在目錄、在 CLI 自己的設定中啟停（寫入前備份）、複製或移動到其他 CLI（同名時不覆寫）、移到 Quosparr 的 Skill 回收站，並提示失效連結、巢狀與重名等問題，多數問題可一鍵修復，也可多選後批次刪除或修復，執行前都會列出風險並請你確認；設定中的「Skill 管理」依供應商分頁，可依狀態與類型篩選，詳情頁顯示安裝來源、檔案、frontmatter 及 GitHub 儲存庫或首頁連結，回收站中的 skill 可復原或移到系統資源回收筒；設定中的「Skill 管理」還可從公開 GitHub 儲存庫（連結或 `owner/repo`）、本機資料夾或 zip 新增 skill：自動尋找多層目錄中的 skill，略過版本控制、建置產物與系統檔案，可選擇要安裝的 skill 及目標 CLI 或共用目錄 `~/.agents/skills`，同名目錄不覆寫；從 GitHub 新增的 skill 會記錄來源並可檢查更新，更新時以儲存庫最新版本取代，舊版本移入 Skill 回收站。Gemini 的 skill 來自 `~/.gemini/config/skills` 與 Antigravity App、`agy` 的其他使用者 skill 目錄，以及它們的內建與外掛 skill；Antigravity 沒有單一 skill 的開關，因此 Gemini skill 只顯示狀態、不提供啟用開關，使用者 skill 可移到 Skill 回收站，也可複製或移動到其他 CLI。
-- 設定中的「工作階段管理」依供應商列出本機全部工作階段，可依標題、專案或 ID 搜尋，依專案與日期範圍篩選，詳情頁顯示模型、Token 明細、API 等價成本、相關檔案與對話預覽；選取的工作階段經確認後逐一移到系統資源回收筒，不會永久刪除，官方索引與資料庫保持不變，衍生統計隨後依剩餘日誌重新計算。Gemini 例外：須先結束 Antigravity App 與 `agy` 才能刪除其工作階段，Quosparr 先備份工作階段索引資料庫，把工作階段檔案移到系統資源回收筒，再從該索引中移除對應項目，Gemini 工作階段暫不提供詳情頁。
+- 設定中的「工作階段管理」依供應商列出本機全部工作階段，可依標題、專案或 ID 搜尋，依專案與日期範圍篩選，詳情頁顯示模型、Token 明細、API 等價成本、相關檔案與對話預覽；選取的工作階段經確認後逐一移到系統資源回收筒，不會永久刪除，官方索引與資料庫保持不變，衍生統計隨後依剩餘日誌重新計算。Gemini 例外：須先結束 Antigravity App 與 `agy` 才能刪除其工作階段，Quosparr 先備份工作階段索引資料庫，把工作階段檔案移到系統資源回收筒，再從該索引中移除對應項目；T3 Code 等 ACP 用戶端的工作階段僅唯讀列出，須在該用戶端中刪除；Gemini 工作階段暫不提供詳情頁。
 - 設定中的「MCP 管理」依供應商列出使用者層級的全域 MCP 服務（Codex 與 Grok 的 `config.toml`、Claude 的 `.claude.json`、Gemini 由 Antigravity App 與 `agy` 共用的 `~/.gemini/config/mcp_config.json`），只顯示脫敏後的命令、站點與結構摘要，不顯示 env 與 headers 的值，除非你在新增時要求預覽工具，否則不連線或啟動任何服務；可透過表單或貼上 JSON 向一個或多個 CLI 新增服務，同名服務保持不變，Gemini 只接受 stdio 與 HTTP 服務；可多選後刪除，新增或刪除前先備份到 `~/.quosparr/backups` 並保留其他設定，重新啟動對應 CLI 後生效。Codex、Gemini 與 Grok 的服務另有啟用開關，同樣先備份再寫入：Codex 寫入項目的 `enabled`，Gemini 寫入項目的 `disabled`，Grok 與其官方 CLI 一致，同時更新 `disabled_mcp_servers`；Claude Code 依專案記錄 MCP 啟用狀態，因此 Claude 服務不提供開關。專案層級、外掛與企業託管的 MCP 不會顯示。
 - 支援淺色、深色、跟隨系統外觀，以及 English、简体中文、繁體中文、한국어、日本語、Русский、Français。
 - 內建線上更新，macOS 14+ 提供桌面小工具。
@@ -174,7 +174,7 @@ Linux 需要 GTK3、AppIndicator、支援系統匣的桌面環境，以及可用
 - **Claude 訂閱用量**：來自未公開的 OAuth usage 端點，只表示目前的 Claude 訂閱，不寫成官方計費介面。不讀取瀏覽器 Cookie 或 Console API 帳單，Desktop 設定檔僅由上述獨立且明確確認的功能管理。
 - **Claude API 等價成本**：依 Claude Code 本機工作階段日誌與價格表 `anthropic-builtin-2026-10-14` 計算。同一則回覆按訊息 ID 只計一次。快取寫入分為 5 分鐘與 1 小時，Fast 檔單獨計價。未知模型不報告精確費用。按日統計使用本地時區。
 - **Gemini 額度**：自動讀取預設開啟。Quosparr 讀取已安裝的 `agy` CLI 為目前 Antigravity 帳號回傳的 JSON 用量資料，並依回傳欄位顯示額度，無法讀取額度時保留上次讀取結果。直接讀取預設關閉，僅在未安裝 CLI 且手動開啟後生效，透過未公開的 Cloud Code 介面（`cloudcode-pa.googleapis.com` / `daily-cloudcode-pa.googleapis.com`）呼叫 `loadCodeAssist` 和 `retrieveUserQuotaSummary`，並經由 Google OAuth（`oauth2.googleapis.com`）更新憑證，額度請求不為帳號執行開通（onboarding）。
-- **Gemini API 等價成本**：從 App（`~/.gemini/antigravity`）與 `agy`（`~/.gemini/antigravity-cli`）的本機工作階段資料庫讀取 token 用量，一律讀取私有暫存副本；只依已同步的 models.dev 目錄計價（Gemini 模型用 Google 價格，Claude 模型用 Anthropic 價格），Anthropic 快取寫入與未知模型不報告精確費用。加密的工作階段計為無法讀取。
+- **Gemini API 等價成本**：從 App（`~/.gemini/antigravity`）、`agy`（`~/.gemini/antigravity-cli`）與 ACP 用戶端（`~/.gemini/antigravity-acp`，以及 `~/.t3` 或 `$T3CODE_HOME` 中的 T3 Code 資料）的本機工作階段資料庫讀取 token 用量，一律讀取私有暫存副本；只依已同步的 models.dev 目錄計價（Gemini 模型用 Google 價格，Claude 模型用 Anthropic 價格），Anthropic 快取寫入與未知模型不報告精確費用。加密的工作階段計為無法讀取。
 - **Grok 額度**：僅使用官方 CLI chat-proxy 的 `/v1/billing?format=credits` 端點。不讀取瀏覽器 Cookie，不從本機日誌推算額度，也不混入 API 帳單。
 - **Grok API 等價成本**：依本機 `turn_completed` 用量與價格表 `xai-builtin-2026-09-27` 計算，區分輸入、快取、輸出及長上下文費率。`costUsdTicks` 屬於訂閱額度記帳，不作為 API 等價成本。
 - **Codex 重設動態**：來自公開來源 [didcodexreset.com/api/status.json](https://didcodexreset.com/api/status.json)。非官方，僅供參考，可能延遲。

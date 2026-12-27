@@ -86,7 +86,7 @@ type SessionItem struct {
 	ProjectName  string
 	CWD          *string
 	Model        *string
-	Client       string // SessionClientApp or SessionClientCLI
+	Client       string // SessionClientApp, SessionClientCLI or SessionClientACP
 	UpdatedAt    time.Time
 	MessageCount int64 // conversation steps
 	Totals       SessionUsageTotals
@@ -120,14 +120,17 @@ type SessionScanner struct {
 	// Home is the user home directory used to discover external Antigravity ACP
 	// roots such as ~/.t3/userdata/providers/antigravity/*/antigravity-acp.
 	Home string
+	// T3Home is T3 Code's own data directory setting ($T3CODE_HOME), read
+	// besides ~/.t3; empty when unset.
+	T3Home string
 	// Location decides the calendar days; nil means time.Local.
 	Location *time.Location
 	// Cache reuses the parse of unchanged databases.
 	Cache *SessionCache
 	// PricingSnapshot is captured once for each complete scan.
 	PricingSnapshot func() pricing.Snapshot
-	// ClientRunning reports whether the client owning a data root (one of
-	// SessionRoots) is running. DeleteManaged refuses to touch a root unless
+	// ClientRunning reports whether the client owning a data root (the App's
+	// or the CLI's) is running. DeleteManaged refuses to touch a root unless
 	// it reports false; nil refuses every deletion.
 	ClientRunning func(root string) bool
 	// BackupDir receives a copy of each summaries database DeleteManaged
@@ -183,7 +186,8 @@ type sessionParsed struct {
 
 // Scan reads the newest conversations and totals them. Missing roots are an
 // empty result and a damaged database is counted as unreadable; only a
-// cancelled context or an unreadable conversations folder is an error.
+// cancelled context or an unreadable conversations folder of the App or the
+// CLI is an error.
 func (s SessionScanner) Scan(ctx context.Context, opts SessionScanOptions) (SessionUsageSummary, error) {
 	snapshot := s.pricingSnapshot()
 	loc := s.loc()
