@@ -51,9 +51,21 @@ type QuotaOnlyWindowCost struct {
 	// HasExactPercent reports whether UsedPercentExact comes from a
 	// fractional API reading rather than an integer meter percentage.
 	HasExactPercent bool
+	// HighPrecisionPercent reports a 4-decimal fractional reading (such as
+	// omp pass's usedFraction with 0.01% step), enabling extrapolation at
+	// lower percentages.
+	HighPrecisionPercent bool
 }
 
-// QuotaOnlyState is the view of Droid or Devin. It holds no credential
+// QuotaOnlyWindowAllowance is the nominal plan allowance for one quota window.
+type QuotaOnlyWindowAllowance struct {
+	Source        MeterSource
+	WindowMinutes int
+	UsedCents     int64
+	TotalCents    int64
+}
+
+// QuotaOnlyState is the view of Droid or omp pass. It holds no credential
 // material; a failed refresh keeps the last reading.
 type QuotaOnlyState struct {
 	Availability QuotaOnlyAvailability
@@ -65,8 +77,9 @@ type QuotaOnlyState struct {
 	// Meters are the quota bars, the standard windows first.
 	Meters []Meter
 	// Details are the extra rows of the info popover.
-	Details     []DetailLine
-	WindowCosts []QuotaOnlyWindowCost
+	Details          []DetailLine
+	WindowCosts      []QuotaOnlyWindowCost
+	WindowAllowances []QuotaOnlyWindowAllowance
 	Cost        *usage.Summary
 	CostRange   store.CostRange
 	// Speed is the model speed of the recent sessions, nil until read;

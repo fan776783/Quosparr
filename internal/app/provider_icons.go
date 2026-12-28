@@ -68,6 +68,8 @@ func ProviderMonoIcon(c *ui.Context, provider store.Provider, size float32) ui.E
 	switch provider {
 	case store.ProviderCopilot:
 		return ui.Image(c, copilotProviderIcon).Size(size, size)
+	case store.ProviderOMPPass:
+		return ui.Image(c, ompPassMonoProviderIcon).Size(size, size)
 	case store.ProviderCodex:
 		return ui.Image(c, codexMonoProviderIcon).Size(size, size)
 	case store.ProviderClaude:

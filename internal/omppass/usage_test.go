@@ -275,3 +275,29 @@ func TestFindBinaryEnvOverrideAndSessionsDir(t *testing.T) {
 		t.Fatalf("SessionsDir default = %q", got)
 	}
 }
+
+func TestPlanStandardAllowances(t *testing.T) {
+	cases := []struct {
+		plan      string
+		minutes   int
+		usedPct   float64
+		wantUsed  int64
+		wantTotal int64
+		wantOK    bool
+	}{
+		{plan: "Max", minutes: 5 * 60, usedPct: 3.61, wantUsed: 361, wantTotal: 10000, wantOK: true},
+		{plan: "Max", minutes: 7 * 24 * 60, usedPct: 1.44, wantUsed: 360, wantTotal: 25000, wantOK: true},
+		{plan: "Pro", minutes: 5 * 60, usedPct: 10, wantUsed: 350, wantTotal: 3500, wantOK: true},
+		{plan: "Pro", minutes: 7 * 24 * 60, usedPct: 10, wantUsed: 875, wantTotal: 8750, wantOK: true},
+		{plan: "Core", minutes: 5 * 60, usedPct: 50, wantUsed: 300, wantTotal: 600, wantOK: true},
+		{plan: "Core", minutes: 7 * 24 * 60, usedPct: 20, wantUsed: 300, wantTotal: 1500, wantOK: true},
+		{plan: "Unknown", minutes: 5 * 60, usedPct: 10, wantOK: false},
+	}
+	for _, tc := range cases {
+		used, total, ok := WindowStandardUsedCents(tc.plan, tc.minutes, tc.usedPct)
+		if ok != tc.wantOK || used != tc.wantUsed || total != tc.wantTotal {
+			t.Errorf("%s/%dm/%.2f%% = (%d, %d, %v), want (%d, %d, %v)",
+				tc.plan, tc.minutes, tc.usedPct, used, total, ok, tc.wantUsed, tc.wantTotal, tc.wantOK)
+		}
+	}
+}

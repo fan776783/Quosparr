@@ -135,10 +135,8 @@ func panelQuotaOnly(c *ui.Context, l l10n.Localizer, prefs store.Preferences, sn
 					slimMeterRow(mc, l, m, now, &rs)
 				}
 			}
-			if prefs.ShowsCostSummary {
-				for _, line := range quotaOnlyCostLines(l, q.Meters, q.WindowCosts) {
-					quotaLineRow(c, line)
-				}
+			for _, line := range quotaOnlySummaryLines(l, q.Meters, q.WindowCosts, q.WindowAllowances, prefs.ShowsCostSummary) {
+				quotaLineRow(c, line)
 			}
 		})
 	})
@@ -453,6 +451,9 @@ const (
 	// fractional API percentages (e.g. Droid) before extrapolating a total,
 	// avoiding small-sample jitter near 0%.
 	quotaOnlyMinExtrapolateExactPercent = 2.0
+	// quotaOnlyMinExtrapolateHighPrecisionPercent applies to 4-decimal
+	// fractional readings (such as omp pass's usedFraction with 0.01% step).
+	quotaOnlyMinExtrapolateHighPrecisionPercent = 0.1
 	// quotaOnlyMinExtrapolateIntPercent requires at least 5% usage on
 	// integer-only percentages, where ±0.5% rounding below 5% would introduce
 	// >10% extrapolation error.
@@ -463,52 +464,69 @@ const (
 	quotaOnlyMaxUnpricedShare = 0.05
 )
 
+// quotaOnlySummaryLines builds the per-window cost and standard allowance
+// rows under the quota meters, keeping each window's estimated line paired
+// with its nominal standard allowance line when present.
+func quotaOnlySummaryLines(l l10n.Localizer, meters []runway.Meter, costs []runway.QuotaOnlyWindowCost, allowances []runway.QuotaOnlyWindowAllowance, showsCost bool) []runway.DetailLine {
+	if len(meters) == 0 || ((!showsCost || len(costs) == 0) && len(allowances) == 0) {
+		return nil
+	}
+	var lines []runway.DetailLine
+	for _, m := range meters {
+		if m.Source != runway.SourceStandard || m.WindowMinutes <= 0 {
+			continue
+		}
+		if showsCost && len(costs) > 0 && m.HasReset() {
+			if wc, ok := findWindowCost(costs, m.Source, m.WindowMinutes); ok {
+				lines = append(lines, formatQuotaOnlyCostLine(l, m, wc))
+			}
+		}
+		if len(allowances) > 0 {
+			if wa, ok := findWindowAllowance(allowances, m.Source, m.WindowMinutes); ok {
+				lines = append(lines, runway.DetailLine{
+					Title: m.Title + " · " + l.Text(l10n.KeyQuotaOnlyStandard),
+					Value: quotaOnlyMoney(wa.UsedCents) + " / " + quotaOnlyMoney(wa.TotalCents),
+				})
+			}
+		}
+	}
+	return lines
+}
+
 // quotaOnlyCostLines formats per-window local API-equivalent costs as
 // "used / estimated_total · Estimated" rows. Extrapolation uses the exact
 // fractional percentage when available and degrades to "used · partial" when
 // the percentage is too small or unpriced tokens are significant.
 func quotaOnlyCostLines(l l10n.Localizer, meters []runway.Meter, costs []runway.QuotaOnlyWindowCost) []runway.DetailLine {
-	if len(meters) == 0 || len(costs) == 0 {
-		return nil
+	return quotaOnlySummaryLines(l, meters, costs, nil, true)
+}
+
+func formatQuotaOnlyCostLine(l l10n.Localizer, m runway.Meter, wc runway.QuotaOnlyWindowCost) runway.DetailLine {
+	if !wc.Priced {
+		val := quotaOnlyUSD(decimal.Zero)
+		if wc.Partial {
+			val = l.Pricing("unpriced")
+		}
+		return runway.DetailLine{
+			Title: m.Title + " · " + l.Text(l10n.KeyUsed),
+			Value: val,
+		}
 	}
-	var lines []runway.DetailLine
-	for _, m := range meters {
-		if m.Source != runway.SourceStandard || m.WindowMinutes <= 0 || !m.HasReset() {
-			continue
-		}
-		wc, ok := findWindowCost(costs, m.Source, m.WindowMinutes)
-		if !ok {
-			continue
-		}
-		if !wc.Priced {
-			val := quotaOnlyUSD(decimal.Zero)
-			if wc.Partial {
-				val = l.Pricing("unpriced")
-			}
-			lines = append(lines, runway.DetailLine{
-				Title: m.Title + " · " + l.Text(l10n.KeyUsed),
-				Value: val,
-			})
-			continue
-		}
-		if totalCents, ok := quotaOnlyExtrapolatedTotalCents(m, wc); ok {
-			val := quotaOnlyUSD(wc.USD) + " / " + quotaOnlyMoney(totalCents) + " · " + l.Text(l10n.KeyQuotaOnlyEstimated)
-			if wc.Partial {
-				val += " · " + l.Pricing("partial")
-			}
-			lines = append(lines, runway.DetailLine{Title: m.Title, Value: val})
-			continue
-		}
-		val := quotaOnlyUSD(wc.USD)
+	if totalCents, ok := quotaOnlyExtrapolatedTotalCents(m, wc); ok {
+		val := quotaOnlyUSD(wc.USD) + " / " + quotaOnlyMoney(totalCents) + " · " + l.Text(l10n.KeyQuotaOnlyEstimated)
 		if wc.Partial {
 			val += " · " + l.Pricing("partial")
 		}
-		lines = append(lines, runway.DetailLine{
-			Title: m.Title + " · " + l.Text(l10n.KeyUsed),
-			Value: val,
-		})
+		return runway.DetailLine{Title: m.Title, Value: val}
 	}
-	return lines
+	val := quotaOnlyUSD(wc.USD)
+	if wc.Partial {
+		val += " · " + l.Pricing("partial")
+	}
+	return runway.DetailLine{
+		Title: m.Title + " · " + l.Text(l10n.KeyUsed),
+		Value: val,
+	}
 }
 
 func quotaOnlyExtrapolatedTotalCents(m runway.Meter, wc runway.QuotaOnlyWindowCost) (int64, bool) {
@@ -520,6 +538,9 @@ func quotaOnlyExtrapolatedTotalCents(m runway.Meter, wc runway.QuotaOnlyWindowCo
 	if wc.HasExactPercent {
 		usedPct = min(100, max(0, wc.UsedPercentExact))
 		minPct = quotaOnlyMinExtrapolateExactPercent
+		if wc.HighPrecisionPercent {
+			minPct = quotaOnlyMinExtrapolateHighPrecisionPercent
+		}
 	}
 	if usedPct < minPct || usedPct <= 0 {
 		return 0, false
@@ -553,6 +574,15 @@ func findWindowCost(costs []runway.QuotaOnlyWindowCost, source runway.MeterSourc
 		}
 	}
 	return runway.QuotaOnlyWindowCost{}, false
+}
+
+func findWindowAllowance(allowances []runway.QuotaOnlyWindowAllowance, source runway.MeterSource, minutes int) (runway.QuotaOnlyWindowAllowance, bool) {
+	for _, wa := range allowances {
+		if wa.Source == source && wa.WindowMinutes == minutes {
+			return wa, true
+		}
+	}
+	return runway.QuotaOnlyWindowAllowance{}, false
 }
 
 func quotaOnlyMoney(cents int64) string { return fmt.Sprintf("$%d.%02d", cents/100, cents%100) }

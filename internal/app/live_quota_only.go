@@ -51,11 +51,12 @@ type quotaOnlyCostCache struct {
 }
 
 type quotaOnlyWindowTarget struct {
-	source           runway.MeterSource
-	windowMinutes    int
-	start            time.Time
-	usedPercentExact float64
-	hasExactPercent  bool
+	source               runway.MeterSource
+	windowMinutes        int
+	start                time.Time
+	usedPercentExact     float64
+	hasExactPercent      bool
+	highPrecisionPercent bool
 }
 
 // quotaOnlyBridge adapts Droid to runway.QuotaOnlyProvider. It reads nothing
@@ -531,6 +532,7 @@ func quotaOnlyWindowTargets(provider store.Provider, meters []runway.Meter, deta
 			if w := ompPassStandardWindow(*ompPassLimits, m.WindowMinutes); w != nil {
 				target.usedPercentExact = w.UsedPercent
 				target.hasExactPercent = true
+				target.highPrecisionPercent = true
 			}
 		}
 		targets = append(targets, target)
@@ -597,10 +599,11 @@ func summarizeWindowCosts(provider store.Provider, detail any, targets []quotaOn
 	out := make([]runway.QuotaOnlyWindowCost, len(targets))
 	for i, t := range targets {
 		wc := runway.QuotaOnlyWindowCost{
-			Source:           t.source,
-			WindowMinutes:    t.windowMinutes,
-			UsedPercentExact: t.usedPercentExact,
-			HasExactPercent:  t.hasExactPercent,
+			Source:               t.source,
+			WindowMinutes:        t.windowMinutes,
+			UsedPercentExact:     t.usedPercentExact,
+			HasExactPercent:      t.hasExactPercent,
+			HighPrecisionPercent: t.highPrecisionPercent,
 		}
 		if now.After(t.start) {
 			for _, ev := range events {
@@ -1003,8 +1006,15 @@ func (s ompPassSource) state(lc l10n.Localizer) runway.QuotaOnlyState {
 	st.UpdatedAt = l.UpdatedAt
 	st.Plan = l.Plan
 	st.Meters = ompPassMeters(lc, l)
+	st.WindowAllowances = ompPassWindowAllowances(l)
 	if st.Plan != "" {
 		st.Details = append(st.Details, runway.DetailLine{Title: lc.Text(l10n.KeyPlan), Value: st.Plan})
+	}
+	if monthlyCents, ok := omppass.PlanMonthlyAllowanceCents(l.Plan); ok {
+		st.Details = append(st.Details, runway.DetailLine{
+			Title: lc.Text(l10n.KeyOMPPassPlanAllowance),
+			Value: formatNominalAllowance(monthlyCents),
+		})
 	}
 	if l.ResetCreditsAvailable > 0 {
 		st.Details = append(st.Details, runway.DetailLine{
@@ -1019,6 +1029,41 @@ func (s ompPassSource) state(lc l10n.Localizer) runway.QuotaOnlyState {
 		})
 	}
 	return st
+}
+
+func ompPassWindowAllowances(l omppass.Limits) []runway.QuotaOnlyWindowAllowance {
+	var out []runway.QuotaOnlyWindowAllowance
+	for _, w := range []struct {
+		window  *omppass.Window
+		minutes int
+	}{{l.FiveHour, runway.FiveHourMinutes}, {l.Weekly, runway.WeeklyMinutes}, {l.Monthly, runway.MonthlyMinutes}} {
+		if w.window == nil {
+			continue
+		}
+		usedCents, totalCents, ok := omppass.WindowStandardUsedCents(l.Plan, w.minutes, w.window.UsedPercent)
+		if !ok {
+			continue
+		}
+		out = append(out, runway.QuotaOnlyWindowAllowance{
+			Source:        runway.SourceStandard,
+			WindowMinutes: w.minutes,
+			UsedCents:     usedCents,
+			TotalCents:    totalCents,
+		})
+	}
+	return out
+}
+
+func formatNominalAllowance(cents int64) string {
+	dollars := cents / 100
+	rem := cents % 100
+	if rem == 0 {
+		if dollars >= 1000 {
+			return fmt.Sprintf("$%d,%03d", dollars/1000, dollars%1000)
+		}
+		return fmt.Sprintf("$%d", dollars)
+	}
+	return quotaOnlyMoney(cents)
 }
 
 func ompPassAvailability(lc l10n.Localizer, err error, reading bool) (runway.QuotaOnlyAvailability, string) {

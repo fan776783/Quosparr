@@ -546,3 +546,52 @@ func PlanName(plan string) string {
 	}
 	return strings.Join(words, " ")
 }
+
+// PlanMonthlyAllowanceCents returns the official nominal monthly usage
+// allowance in USD cents for known omp pass plans (Core $60, Pro $350, Max
+// $1,000).
+func PlanMonthlyAllowanceCents(plan string) (int64, bool) {
+	switch strings.ToLower(strings.TrimSpace(PlanName(plan))) {
+	case "core":
+		return 6000, true
+	case "pro":
+		return 35000, true
+	case "max":
+		return 100000, true
+	default:
+		return 0, false
+	}
+}
+
+// WindowStandardAllowanceCents derives the nominal window cap in USD cents
+// from the plan's official monthly allowance: weekly is monthly/4 and 5-hour
+// is monthly/10 (40% of weekly, matching Stencil's 2.5x 7d/5h ratio).
+func WindowStandardAllowanceCents(plan string, windowMinutes int) (int64, bool) {
+	monthly, ok := PlanMonthlyAllowanceCents(plan)
+	if !ok {
+		return 0, false
+	}
+	switch windowMinutes {
+	case 5 * 60:
+		return monthly / 10, true
+	case 7 * 24 * 60:
+		return monthly / 4, true
+	case 30 * 24 * 60:
+		return monthly, true
+	default:
+		return 0, false
+	}
+}
+
+// WindowStandardUsedCents returns the nominal used and total USD cents for one
+// omp pass window given its plan and exact used percentage [0, 100].
+func WindowStandardUsedCents(plan string, windowMinutes int, usedPercent float64) (usedCents, totalCents int64, ok bool) {
+	totalCents, ok = WindowStandardAllowanceCents(plan, windowMinutes)
+	if !ok {
+		return 0, 0, false
+	}
+	clamped := min(100, max(0, usedPercent))
+	usedCents = int64(math.Round(float64(totalCents) * clamped / 100))
+	usedCents = min(totalCents, max(0, usedCents))
+	return usedCents, totalCents, true
+}

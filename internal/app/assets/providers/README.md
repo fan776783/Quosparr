@@ -16,4 +16,4 @@ Regenerate both sets from the repository root with `go run ./Scripts/gen-glyphs`
 
 LobeHub has no Factory artwork, so `droid.svg` is the unmodified Remix Icon `robot-2-line` from the pinned `remixicon` archive, under `REMIXICON-LICENSE`.
 
-`omppass.svg` uses the existing Remix Icon `terminal-box-fill` glyph from `website/icons/terminal-box-fill.svg`, under `REMIXICON-LICENSE`.
+`omppass-color.svg` and `omppass.svg` are the official omp / omp pass favicon and monochrome pixel-pi mark from `https://pass.omp.sh/favicon.svg` and `https://omp.sh` (MIT).

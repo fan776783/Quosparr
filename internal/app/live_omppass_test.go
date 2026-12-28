@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/licoy/quosparr/internal/l10n"
 	"github.com/licoy/quosparr/internal/omppass"
 	"github.com/licoy/quosparr/internal/pricing"
@@ -111,10 +112,14 @@ func TestOMPPassBridgeReadsQuotaAndSessions(t *testing.T) {
 	if len(st.Meters) != 2 || st.Meters[0].UsedPercent != 11 || st.Meters[1].UsedPercent != 4 {
 		t.Fatalf("meters = %+v", st.Meters)
 	}
-	if len(st.Details) != 2 || st.Details[0].Value != "Max" || st.Details[1].Value != "2" {
+	if len(st.Details) != 3 || st.Details[0].Value != "Max" || st.Details[1].Value != "$1,000" || st.Details[2].Value != "2" {
 		t.Fatalf("details = %+v", st.Details)
 	}
-	if len(st.WindowCosts) != 2 || !st.WindowCosts[0].HasExactPercent || st.WindowCosts[0].UsedPercentExact != 10.5 {
+	if len(st.WindowAllowances) != 2 || st.WindowAllowances[0].TotalCents != 10000 || st.WindowAllowances[0].UsedCents != 1050 ||
+		st.WindowAllowances[1].TotalCents != 25000 || st.WindowAllowances[1].UsedCents != 1050 {
+		t.Fatalf("windowAllowances = %+v", st.WindowAllowances)
+	}
+	if len(st.WindowCosts) != 2 || !st.WindowCosts[0].HasExactPercent || !st.WindowCosts[0].HighPrecisionPercent || st.WindowCosts[0].UsedPercentExact != 10.5 {
 		t.Fatalf("windowCosts = %+v", st.WindowCosts)
 	}
 	if st.Cost == nil || st.Cost.Totals.TotalTokens != 10300 {
@@ -201,5 +206,62 @@ func TestPanelOMPPassOptInAndEmptyState(t *testing.T) {
 		if !missing.HasText(want) {
 			t.Fatalf("%q missing; texts %q", want, missing.Texts())
 		}
+	}
+}
+
+func TestOMPPassSummaryLinesShowEstimatedAndStandardAtLowPercent(t *testing.T) {
+	l := l10n.New(l10n.SimplifiedChinese)
+	reset5h := quotaOnlyNow.Add(4 * time.Hour)
+	reset7d := quotaOnlyNow.Add(6 * 24 * time.Hour)
+	meters := []runway.Meter{
+		{Title: "5小时", WindowMinutes: runway.FiveHourMinutes, RemainingPercent: 99, UsedPercent: 1, ResetsAt: reset5h, Source: runway.SourceStandard},
+		{Title: "每周", WindowMinutes: runway.WeeklyMinutes, RemainingPercent: 100, UsedPercent: 0, ResetsAt: reset7d, Source: runway.SourceStandard},
+	}
+	costs := []runway.QuotaOnlyWindowCost{
+		{Source: runway.SourceStandard, WindowMinutes: runway.FiveHourMinutes, USD: decimal.MustParse("3.34"), Priced: true, PricedTokens: 1000, UsedPercentExact: 1.69, HasExactPercent: true, HighPrecisionPercent: true},
+		{Source: runway.SourceStandard, WindowMinutes: runway.WeeklyMinutes, USD: decimal.MustParse("3.34"), Priced: true, PricedTokens: 1000, UsedPercentExact: 0.67, HasExactPercent: true, HighPrecisionPercent: true},
+	}
+	allowances := []runway.QuotaOnlyWindowAllowance{
+		{Source: runway.SourceStandard, WindowMinutes: runway.FiveHourMinutes, UsedCents: 169, TotalCents: 10000},
+		{Source: runway.SourceStandard, WindowMinutes: runway.WeeklyMinutes, UsedCents: 168, TotalCents: 25000},
+	}
+	lines := quotaOnlySummaryLines(l, meters, costs, allowances, true)
+	if len(lines) != 4 {
+		t.Fatalf("lines = %+v", lines)
+	}
+	if lines[0].Title != "5小时" || lines[0].Value != "$3.34 / $197.63 · 估算" {
+		t.Fatalf("line 0 = %+v", lines[0])
+	}
+	if lines[1].Title != "5小时 · 标准额度" || lines[1].Value != "$1.69 / $100.00" {
+		t.Fatalf("line 1 = %+v", lines[1])
+	}
+	if lines[2].Title != "每周" || lines[2].Value != "$3.34 / $498.51 · 估算" {
+		t.Fatalf("line 2 = %+v", lines[2])
+	}
+	if lines[3].Title != "每周 · 标准额度" || lines[3].Value != "$1.68 / $250.00" {
+		t.Fatalf("line 3 = %+v", lines[3])
+	}
+}
+
+func TestOMPPassOfficialIconsParseAndRender(t *testing.T) {
+	for _, data := range [][]byte{ompPassProviderSVG, ompPassMonoProviderSVG} {
+		svg, err := ui.ParseSVG(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if w, h := svg.Size(); w <= 0 || w != h {
+			t.Fatalf("omp pass icon intrinsic size is %vx%v", w, h)
+		}
+	}
+	tt := ui.NewTester(func(c *ui.Context) {
+		theme := applyTheme(c)
+		ui.Row(c).Fill().Background(theme.Background).Gap(12).Padding(12).Children(func() {
+			ProviderIcon(c, store.ProviderOMPPass, 48).Label("color")
+			ProviderMonoIcon(c, store.ProviderOMPPass, 48).Label("mono").TextColor(theme.Text)
+		})
+	}, 144, 72)
+	colorBox, _ := tt.Find("color")
+	if coloredProviderPixels(tt.Image(), colorBox) < 50 {
+		t.Fatal("omp pass color icon lost its official gradient")
 	}
 }
