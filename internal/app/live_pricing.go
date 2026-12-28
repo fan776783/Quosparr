@@ -187,6 +187,8 @@ func (rt *liveApp) pricingVersion(provider store.Provider) string {
 		return usage.VendorPricingVersion("copilot-snapshot", snapshot)
 	case store.ProviderDroid:
 		return usage.VendorPricingVersion("droid-snapshot", snapshot)
+	case store.ProviderOMPPass:
+		return usage.VendorPricingVersion("omppass-snapshot", snapshot)
 	}
 	return snapshot.ProviderVersion("openai")
 }

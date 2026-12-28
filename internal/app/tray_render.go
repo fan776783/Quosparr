@@ -498,6 +498,8 @@ func trayProviderIcon(p store.Provider) *ui.SVG {
 		return copilotProviderIcon
 	case store.ProviderDroid:
 		return droidProviderIcon
+	case store.ProviderOMPPass:
+		return ompPassProviderIcon
 	case store.ProviderCodex:
 		return codexMonoProviderIcon
 	case store.ProviderClaude:

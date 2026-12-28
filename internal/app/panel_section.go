@@ -26,8 +26,8 @@ func panelBody(c *ui.Context, l l10n.Localizer, prefs store.Preferences, snap ru
 		panelCopilotBody(c, l, prefs, snap, acts, state)
 		return
 	}
-	if prefs.SelectedProvider == store.ProviderDroid {
-		panelQuotaOnlyBody(c, l, prefs, snap, store.ProviderDroid, acts, state)
+	if prefs.SelectedProvider == store.ProviderDroid || prefs.SelectedProvider == store.ProviderOMPPass {
+		panelQuotaOnlyBody(c, l, prefs, snap, prefs.SelectedProvider, acts, state)
 		return
 	}
 	snap.Provider = prefs.SelectedProvider
@@ -141,7 +141,7 @@ func sectionRefreshing(snap runway.Snapshot, section runway.Section) bool {
 	switch snap.Provider {
 	case store.ProviderCopilot:
 		return snap.Copilot.Refreshing
-	case store.ProviderDroid:
+	case store.ProviderDroid, store.ProviderOMPPass:
 		return quotaOnlyState(snap, snap.Provider).Refreshing
 	case store.ProviderGrok:
 		return snap.Grok.Refreshing

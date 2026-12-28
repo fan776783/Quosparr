@@ -13,6 +13,7 @@ import (
 type ForkProviders struct {
 	Copilot CopilotProvider
 	Droid   QuotaOnlyProvider
+	OMPPass QuotaOnlyProvider
 }
 
 // ForkSnapshot carries the fork's immutable views in snapshots and compact
@@ -20,6 +21,7 @@ type ForkProviders struct {
 type ForkSnapshot struct {
 	Copilot CopilotState
 	Droid   QuotaOnlyState
+	OMPPass QuotaOnlyState
 }
 
 func (s *Service) initForkProviders() {
@@ -27,6 +29,9 @@ func (s *Service) initForkProviders() {
 		c.SetOnChange(s.publish)
 	}
 	if q := s.opts.Droid; q != nil {
+		q.SetOnChange(s.publish)
+	}
+	if q := s.opts.OMPPass; q != nil {
 		q.SetOnChange(s.publish)
 	}
 }
@@ -38,10 +43,13 @@ func (s *Service) fillForkSnapshotLocked(snap *Snapshot, in *StatusInputs, now t
 	if q := s.opts.Droid; q != nil {
 		snap.Droid = q.State(now)
 	}
+	if q := s.opts.OMPPass; q != nil {
+		snap.OMPPass = q.State(now)
+	}
 	in.ForkSnapshot = snap.ForkSnapshot
 }
 
-type forkQuotaWanted struct{ copilot, droid bool }
+type forkQuotaWanted struct{ copilot, droid, ompPass bool }
 
 // Called under s.mu alongside the upstream provider selection. Capturing both
 // sides of a preference update preserves the newly-visible refresh semantics.
@@ -49,6 +57,7 @@ func (s *Service) forkQuotaWantedLocked() forkQuotaWanted {
 	return forkQuotaWanted{
 		copilot: s.quotaWantedLocked(store.ProviderCopilot),
 		droid:   s.quotaWantedLocked(store.ProviderDroid),
+		ompPass: s.quotaWantedLocked(store.ProviderOMPPass),
 	}
 }
 
@@ -59,12 +68,17 @@ func (s *Service) refreshForkPreferences(old, next store.Preferences, before, af
 	if !before.droid && after.droid {
 		s.RefreshQuotaOnly(store.ProviderDroid, false)
 	}
+	if !before.ompPass && after.ompPass {
+		s.RefreshQuotaOnly(store.ProviderOMPPass, false)
+	}
 	costOn := next.ShowsCostSummary && !old.ShowsCostSummary
 	speedOn := next.ShowsSpeedAnalysis && !old.ShowsSpeedAnalysis
 	if costOn || speedOn {
 		switch next.SelectedProvider {
 		case store.ProviderDroid:
 			s.RefreshQuotaOnlyLocal(store.ProviderDroid)
+		case store.ProviderOMPPass:
+			s.RefreshQuotaOnlyLocal(store.ProviderOMPPass)
 		case store.ProviderCopilot:
 			s.RefreshCopilotLocal()
 		}
@@ -76,6 +90,9 @@ func (s *Service) refreshForkQuota(ctx context.Context, wanted forkQuotaWanted) 
 		_ = c.Refresh(ctx, false)
 	}
 	if q := s.opts.Droid; q != nil && wanted.droid {
+		_ = q.Refresh(ctx, false)
+	}
+	if q := s.opts.OMPPass; q != nil && wanted.ompPass {
 		_ = q.Refresh(ctx, false)
 	}
 }
@@ -90,6 +107,7 @@ func (s *Service) refreshForkQuotaSection() {
 	}
 	// Copilot has its own explicit section action and the scheduled full refresh.
 	s.RefreshQuotaOnly(store.ProviderDroid, false)
+	s.RefreshQuotaOnly(store.ProviderOMPPass, false)
 }
 
 func (s *Service) forkDueResetLocked(after, now time.Time) (time.Time, bool) {
@@ -99,8 +117,9 @@ func (s *Service) forkDueResetLocked(after, now time.Time) (time.Time, bool) {
 		if s.opts.Copilot != nil && s.prefs.CopilotMonitoringEnabled {
 			meters = s.opts.Copilot.State(now).LiveMeters()
 		}
-	case store.ProviderDroid:
-		if q := s.quotaOnly(store.ProviderDroid); q != nil && s.prefs.MonitoringEnabled(store.ProviderDroid) {
+	case store.ProviderDroid, store.ProviderOMPPass:
+		p := s.prefs.SelectedProvider
+		if q := s.quotaOnly(p); q != nil && s.prefs.MonitoringEnabled(p) {
 			meters = q.State(now).Meters
 		}
 	default:
@@ -132,6 +151,8 @@ func forkStatusText(lc l10n.Localizer, in StatusInputs, p store.Provider) (strin
 		return CopilotStatusText(lc, in.Copilot), true
 	case store.ProviderDroid:
 		return QuotaOnlyStatusText(lc, in.Droid, in.Now), true
+	case store.ProviderOMPPass:
+		return QuotaOnlyStatusText(lc, in.OMPPass, in.Now), true
 	}
 	return "", false
 }
@@ -142,6 +163,8 @@ func forkMeters(in StatusInputs, p store.Provider) ([]Meter, bool) {
 		return in.Copilot.LiveMeters(), true
 	case store.ProviderDroid:
 		return in.Droid.Meters, true
+	case store.ProviderOMPPass:
+		return in.OMPPass.Meters, true
 	}
 	return nil, false
 }
@@ -150,7 +173,7 @@ func forkPreferred(p store.Provider) ([]int, bool) {
 	switch p {
 	case store.ProviderCopilot:
 		return nil, true
-	case store.ProviderDroid:
+	case store.ProviderDroid, store.ProviderOMPPass:
 		return quotaOnlyPreferredWindows, true
 	}
 	return nil, false
@@ -162,6 +185,8 @@ func forkStatusKey(p store.Provider) (l10n.Key, bool) {
 		return l10n.KeyProviderCopilot, true
 	case store.ProviderDroid:
 		return l10n.KeyProviderDroid, true
+	case store.ProviderOMPPass:
+		return l10n.KeyProviderOMPPass, true
 	}
 	return "", false
 }

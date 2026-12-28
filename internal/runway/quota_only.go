@@ -92,8 +92,11 @@ type QuotaOnlyLocalProvider interface {
 }
 
 func (s *Service) quotaOnly(p store.Provider) QuotaOnlyProvider {
-	if p == store.ProviderDroid {
+	switch p {
+	case store.ProviderDroid:
 		return s.opts.Droid
+	case store.ProviderOMPPass:
+		return s.opts.OMPPass
 	}
 	return nil
 }

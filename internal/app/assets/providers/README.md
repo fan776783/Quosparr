@@ -15,3 +15,5 @@ Regenerate both sets from the repository root with `go run ./Scripts/gen-glyphs`
 `copilot.svg` uses the existing Remix Icon GitHub glyph from `website/icons/github-fill.svg`, under `REMIXICON-LICENSE`.
 
 LobeHub has no Factory artwork, so `droid.svg` is the unmodified Remix Icon `robot-2-line` from the pinned `remixicon` archive, under `REMIXICON-LICENSE`.
+
+`omppass.svg` uses the existing Remix Icon `terminal-box-fill` glyph from `website/icons/terminal-box-fill.svg`, under `REMIXICON-LICENSE`.

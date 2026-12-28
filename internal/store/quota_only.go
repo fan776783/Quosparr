@@ -1,21 +1,24 @@
 package store
 
-// Droid is a quota-only display provider like Copilot: it never enters
-// Providers, so accounts, CLI, session, Skill, MCP and pricing pages keep the
-// base catalog.
+// Droid and omp pass are quota-only display providers like Copilot: they never
+// enter Providers, so accounts, CLI, session, Skill, MCP and pricing pages
+// keep the base catalog.
 const (
-	ProviderDroid Provider = "droid"
+	ProviderDroid   Provider = "droid"
+	ProviderOMPPass Provider = "omppass"
 )
 
-// QuotaOnlyPreferences is the opt-in switch of Droid. Its promoted field keeps
-// its JSON name and is omitted while off.
+// QuotaOnlyPreferences holds the opt-in switches of fork quota-only providers.
+// Promoted fields keep their JSON names and are omitted while off.
 type QuotaOnlyPreferences struct {
-	DroidMonitoringEnabled bool `json:"droidMonitoringEnabled,omitempty"`
+	DroidMonitoringEnabled   bool `json:"droidMonitoringEnabled,omitempty"`
+	OMPPassMonitoringEnabled bool `json:"ompPassMonitoringEnabled,omitempty"`
 }
 
 func readQuotaOnlyPreferences(r *reader) QuotaOnlyPreferences {
 	return QuotaOnlyPreferences{
-		DroidMonitoringEnabled: r.bool("droidMonitoringEnabled", false),
+		DroidMonitoringEnabled:   r.bool("droidMonitoringEnabled", false),
+		OMPPassMonitoringEnabled: r.bool("ompPassMonitoringEnabled", false),
 	}
 }
 
@@ -25,6 +28,8 @@ func (p Preferences) MonitoringEnabled(provider Provider) bool {
 	switch provider {
 	case ProviderDroid:
 		return p.DroidMonitoringEnabled
+	case ProviderOMPPass:
+		return p.OMPPassMonitoringEnabled
 	case ProviderCopilot:
 		return p.CopilotMonitoringEnabled
 	}
@@ -34,7 +39,7 @@ func (p Preferences) MonitoringEnabled(provider Provider) bool {
 // DisplayProviders includes quota-only providers. Account, CLI, session, Skill,
 // MCP and pricing operations must continue to use Providers.
 func DisplayProviders() []Provider {
-	return append(Providers(), ProviderCopilot, ProviderDroid)
+	return append(Providers(), ProviderCopilot, ProviderDroid, ProviderOMPPass)
 }
 
 func canonicalDisplayProviders(in []Provider, limit int) []Provider {

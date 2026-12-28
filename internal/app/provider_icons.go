@@ -48,6 +48,8 @@ func ProviderIcon(c *ui.Context, provider store.Provider, size float32) ui.Eleme
 		return ui.Image(c, copilotProviderIcon).Size(size, size)
 	case store.ProviderDroid:
 		return ui.Image(c, droidProviderIcon).Size(size, size)
+	case store.ProviderOMPPass:
+		return ui.Image(c, ompPassProviderIcon).Size(size, size)
 	case store.ProviderCodex:
 		return ui.Image(c, codexProviderIcon).Size(size, size)
 	case store.ProviderGrok:

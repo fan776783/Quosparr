@@ -3,31 +3,43 @@
 
 package l10n
 
-// Droid and shared quota-only keys.
+// Droid, omp pass, and shared quota-only keys.
 const (
-	KeyProviderDroid          Key = "droid.provider"
-	KeyDroidEnable            Key = "droid.enable"
-	KeyDroidHint              Key = "droid.hint"
-	KeyDroidNotInstalled      Key = "droid.notInstalled"
-	KeyDroidInstallHint       Key = "droid.installHint"
-	KeyDroidOpenInstallGuide  Key = "droid.openGuide"
-	KeyDroidNotLoggedIn       Key = "droid.notLoggedIn"
-	KeyDroidLoginExpired      Key = "droid.loginExpired"
-	KeyDroidLoginUnreadable   Key = "droid.loginUnreadable"
-	KeyDroidLoginRejected     Key = "droid.loginRejected"
-	KeyDroidNoSubscription    Key = "droid.noSubscription"
-	KeyDroidStandard          Key = "droid.standard"
-	KeyDroidExtraUsage        Key = "droid.extraUsage"
-	KeyDroidSpeedInfo         Key = "droid.speedInfo"
-	KeyQuotaOnlyOff           Key = "quotaOnly.off"
-	KeyQuotaOnlyRefreshing    Key = "quotaOnly.refreshing"
-	KeyQuotaOnlyNoData        Key = "quotaOnly.noData"
-	KeyQuotaOnlyRateLimited   Key = "quotaOnly.rateLimited"
-	KeyQuotaOnlyParseFailed   Key = "quotaOnly.parseFailed"
-	KeyQuotaOnlyRefreshFailed Key = "quotaOnly.failed"
-	KeyQuotaOnlyDetails       Key = "quotaOnly.details"
-	KeyQuotaOnlyEstimated     Key = "quotaOnly.estimated"
-	KeyQuotaOnlyCycleFallback Key = "quotaOnly.cycleFallback"
+	KeyProviderDroid           Key = "droid.provider"
+	KeyDroidEnable             Key = "droid.enable"
+	KeyDroidHint               Key = "droid.hint"
+	KeyDroidNotInstalled       Key = "droid.notInstalled"
+	KeyDroidInstallHint        Key = "droid.installHint"
+	KeyDroidOpenInstallGuide   Key = "droid.openGuide"
+	KeyDroidNotLoggedIn        Key = "droid.notLoggedIn"
+	KeyDroidLoginExpired       Key = "droid.loginExpired"
+	KeyDroidLoginUnreadable    Key = "droid.loginUnreadable"
+	KeyDroidLoginRejected      Key = "droid.loginRejected"
+	KeyDroidNoSubscription     Key = "droid.noSubscription"
+	KeyDroidStandard           Key = "droid.standard"
+	KeyDroidExtraUsage         Key = "droid.extraUsage"
+	KeyDroidSpeedInfo          Key = "droid.speedInfo"
+	KeyProviderOMPPass         Key = "omppass.provider"
+	KeyOMPPassEnable           Key = "omppass.enable"
+	KeyOMPPassHint             Key = "omppass.hint"
+	KeyOMPPassNotInstalled     Key = "omppass.notInstalled"
+	KeyOMPPassInstallHint      Key = "omppass.installHint"
+	KeyOMPPassOpenInstallGuide Key = "omppass.openGuide"
+	KeyOMPPassNotLoggedIn      Key = "omppass.notLoggedIn"
+	KeyOMPPassLoginExpired     Key = "omppass.loginExpired"
+	KeyOMPPassLoginRejected    Key = "omppass.loginRejected"
+	KeyOMPPassNoSubscription   Key = "omppass.noSubscription"
+	KeyOMPPassResetCredits     Key = "omppass.resetCredits"
+	KeyOMPPassAccounts         Key = "omppass.accounts"
+	KeyQuotaOnlyOff            Key = "quotaOnly.off"
+	KeyQuotaOnlyRefreshing     Key = "quotaOnly.refreshing"
+	KeyQuotaOnlyNoData         Key = "quotaOnly.noData"
+	KeyQuotaOnlyRateLimited    Key = "quotaOnly.rateLimited"
+	KeyQuotaOnlyParseFailed    Key = "quotaOnly.parseFailed"
+	KeyQuotaOnlyRefreshFailed  Key = "quotaOnly.failed"
+	KeyQuotaOnlyDetails        Key = "quotaOnly.details"
+	KeyQuotaOnlyEstimated      Key = "quotaOnly.estimated"
+	KeyQuotaOnlyCycleFallback  Key = "quotaOnly.cycleFallback"
 )
 
 var quotaOnlyKeys = []Key{
@@ -45,6 +57,18 @@ var quotaOnlyKeys = []Key{
 	KeyDroidStandard,
 	KeyDroidExtraUsage,
 	KeyDroidSpeedInfo,
+	KeyProviderOMPPass,
+	KeyOMPPassEnable,
+	KeyOMPPassHint,
+	KeyOMPPassNotInstalled,
+	KeyOMPPassInstallHint,
+	KeyOMPPassOpenInstallGuide,
+	KeyOMPPassNotLoggedIn,
+	KeyOMPPassLoginExpired,
+	KeyOMPPassLoginRejected,
+	KeyOMPPassNoSubscription,
+	KeyOMPPassResetCredits,
+	KeyOMPPassAccounts,
 	KeyQuotaOnlyOff,
 	KeyQuotaOnlyRefreshing,
 	KeyQuotaOnlyNoData,
@@ -71,7 +95,19 @@ var quotaOnlyTables = map[Language]map[Key]string{
 		KeyDroidNoSubscription:    "This Factory account has no active subscription",
 		KeyDroidStandard:          "Standard",
 		KeyDroidExtraUsage:        "Extra usage balance",
-		KeyDroidSpeedInfo:         "For Droid, output speed is each session's output tokens divided by the assistant's active time, so it includes the wait for the first token.",
+		KeyDroidSpeedInfo:          "For Droid, output speed is each session's output tokens divided by the assistant's active time, so it includes the wait for the first token.",
+		KeyProviderOMPPass:         "omp pass",
+		KeyOMPPassEnable:           "Enable omp pass quota monitoring",
+		KeyOMPPassHint:             "Reads the omp pass quota through the local omp CLI. Stored credentials are never opened or modified.",
+		KeyOMPPassNotInstalled:     "omp is not installed",
+		KeyOMPPassInstallHint:      "Install the omp CLI and sign in with /login stencil to view your omp pass quota.",
+		KeyOMPPassOpenInstallGuide: "Open omp install guide",
+		KeyOMPPassNotLoggedIn:      "Not signed in to omp pass",
+		KeyOMPPassLoginExpired:     "The omp pass login has expired or been disabled; sign in again in omp, then refresh",
+		KeyOMPPassLoginRejected:    "Stencil rejected the omp pass login; sign in again in omp",
+		KeyOMPPassNoSubscription:   "This omp account has no active omp pass subscription",
+		KeyOMPPassResetCredits:     "Reset credits",
+		KeyOMPPassAccounts:         "Signed-in accounts",
 		KeyQuotaOnlyOff:           "Disabled",
 		KeyQuotaOnlyRefreshing:    "Reading the quota…",
 		KeyQuotaOnlyNoData:        "No quota data yet",
@@ -96,7 +132,19 @@ var quotaOnlyTables = map[Language]map[Key]string{
 		KeyDroidNoSubscription:    "此 Factory 账号没有有效订阅",
 		KeyDroidStandard:          "Standard",
 		KeyDroidExtraUsage:        "超额用量余额",
-		KeyDroidSpeedInfo:         "对于 Droid，输出速率为每个会话的输出 token 除以助手活跃时间，因此包含首字等待时间。",
+		KeyDroidSpeedInfo:          "对于 Droid，输出速率为每个会话的输出 token 除以助手活跃时间，因此包含首字等待时间。",
+		KeyProviderOMPPass:         "omp pass",
+		KeyOMPPassEnable:           "启用 omp pass 额度监控",
+		KeyOMPPassHint:             "通过本机 omp CLI 读取 omp pass 额度；不打开也不修改本地凭据库。",
+		KeyOMPPassNotInstalled:     "未安装 omp",
+		KeyOMPPassInstallHint:      "请先安装 omp CLI 并使用 /login stencil 登录，以查看 omp pass 额度。",
+		KeyOMPPassOpenInstallGuide: "打开 omp 安装指南",
+		KeyOMPPassNotLoggedIn:      "未登录 omp pass",
+		KeyOMPPassLoginExpired:     "omp pass 登录已过期或被停用，请在 omp 中重新登录后刷新",
+		KeyOMPPassLoginRejected:    "Stencil 拒绝了 omp pass 登录，请在 omp 中重新登录",
+		KeyOMPPassNoSubscription:   "此 omp 账号没有有效的 omp pass 订阅",
+		KeyOMPPassResetCredits:     "可用重置次数",
+		KeyOMPPassAccounts:         "已登录账号数",
 		KeyQuotaOnlyOff:           "已停用",
 		KeyQuotaOnlyRefreshing:    "正在读取额度…",
 		KeyQuotaOnlyNoData:        "暂无额度数据",
@@ -121,7 +169,19 @@ var quotaOnlyTables = map[Language]map[Key]string{
 		KeyDroidNoSubscription:    "此 Factory 帳號沒有有效訂閱",
 		KeyDroidStandard:          "Standard",
 		KeyDroidExtraUsage:        "超額用量餘額",
-		KeyDroidSpeedInfo:         "對於 Droid，輸出速率為每個工作階段的輸出 token 除以助手活躍時間，因此包含首字等待時間。",
+		KeyDroidSpeedInfo:          "對於 Droid，輸出速率為每個工作階段的輸出 token 除以助手活躍時間，因此包含首字等待時間。",
+		KeyProviderOMPPass:         "omp pass",
+		KeyOMPPassEnable:           "啟用 omp pass 額度監控",
+		KeyOMPPassHint:             "透過本機 omp CLI 讀取 omp pass 額度；不開啟也不修改本地憑證庫。",
+		KeyOMPPassNotInstalled:     "未安裝 omp",
+		KeyOMPPassInstallHint:      "請先安裝 omp CLI 並使用 /login stencil 登入，以查看 omp pass 額度。",
+		KeyOMPPassOpenInstallGuide: "開啟 omp 安裝指南",
+		KeyOMPPassNotLoggedIn:      "未登入 omp pass",
+		KeyOMPPassLoginExpired:     "omp pass 登入已過期或被停用，請在 omp 中重新登入後再重新整理",
+		KeyOMPPassLoginRejected:    "Stencil 拒絕了 omp pass 登入，請在 omp 中重新登入",
+		KeyOMPPassNoSubscription:   "此 omp 帳號沒有有效的 omp pass 訂閱",
+		KeyOMPPassResetCredits:     "可用重設次數",
+		KeyOMPPassAccounts:         "已登入帳號數",
 		KeyQuotaOnlyOff:           "已停用",
 		KeyQuotaOnlyRefreshing:    "正在讀取額度…",
 		KeyQuotaOnlyNoData:        "暫無額度資料",
@@ -146,7 +206,19 @@ var quotaOnlyTables = map[Language]map[Key]string{
 		KeyDroidNoSubscription:    "이 Factory 계정에는 활성 구독이 없습니다",
 		KeyDroidStandard:          "Standard",
 		KeyDroidExtraUsage:        "추가 사용량 잔액",
-		KeyDroidSpeedInfo:         "Droid의 출력 속도는 각 세션의 출력 토큰을 어시스턴트 활성 시간으로 나눈 값이며, 첫 토큰 대기 시간이 포함됩니다.",
+		KeyDroidSpeedInfo:          "Droid의 출력 속도는 각 세션의 출력 토큰을 어시스턴트 활성 시간으로 나눈 값이며, 첫 토큰 대기 시간이 포함됩니다.",
+		KeyProviderOMPPass:         "omp pass",
+		KeyOMPPassEnable:           "omp pass 할당량 모니터링 사용",
+		KeyOMPPassHint:             "이 컴퓨터의 omp CLI를 통해 omp pass 할당량을 읽습니다. 저장된 자격 증명은 열거나 변경하지 않습니다.",
+		KeyOMPPassNotInstalled:     "omp가 설치되어 있지 않습니다",
+		KeyOMPPassInstallHint:      "omp CLI를 설치하고 /login stencil로 로그인하면 omp pass 할당량을 볼 수 있습니다.",
+		KeyOMPPassOpenInstallGuide: "omp 설치 안내 열기",
+		KeyOMPPassNotLoggedIn:      "omp pass에 로그인되어 있지 않습니다",
+		KeyOMPPassLoginExpired:     "omp pass 로그인이 만료되었거나 비활성화되었습니다. omp에서 다시 로그인한 뒤 새로고침하세요",
+		KeyOMPPassLoginRejected:    "Stencil이 omp pass 로그인을 거부했습니다. omp에서 다시 로그인하세요",
+		KeyOMPPassNoSubscription:   "이 omp 계정에는 활성 omp pass 구독이 없습니다",
+		KeyOMPPassResetCredits:     "사용 가능한 초기화 횟수",
+		KeyOMPPassAccounts:         "로그인된 계정 수",
 		KeyQuotaOnlyOff:           "사용 안 함",
 		KeyQuotaOnlyRefreshing:    "할당량을 읽는 중…",
 		KeyQuotaOnlyNoData:        "아직 할당량 데이터가 없습니다",
@@ -171,7 +243,19 @@ var quotaOnlyTables = map[Language]map[Key]string{
 		KeyDroidNoSubscription:    "この Factory アカウントには有効なサブスクリプションがありません",
 		KeyDroidStandard:          "Standard",
 		KeyDroidExtraUsage:        "追加利用の残高",
-		KeyDroidSpeedInfo:         "Droid の出力速度は、各セッションの出力トークン数をアシスタントのアクティブ時間で割った値のため、最初のトークンまでの待ち時間を含みます。",
+		KeyDroidSpeedInfo:          "Droid の出力速度は、各セッションの出力トークン数をアシスタントのアクティブ時間で割った値のため、最初のトークンまでの待ち時間を含みます。",
+		KeyProviderOMPPass:         "omp pass",
+		KeyOMPPassEnable:           "omp pass のクォータ監視を有効にする",
+		KeyOMPPassHint:             "このコンピュータの omp CLI を通じて omp pass のクォータを読み取ります。保存された認証情報は開かず変更もしません。",
+		KeyOMPPassNotInstalled:     "omp がインストールされていません",
+		KeyOMPPassInstallHint:      "omp CLI をインストールして /login stencil でログインすると、omp pass のクォータを確認できます。",
+		KeyOMPPassOpenInstallGuide: "omp のインストールガイドを開く",
+		KeyOMPPassNotLoggedIn:      "omp pass にログインしていません",
+		KeyOMPPassLoginExpired:     "omp pass のログインが期限切れまたは無効になっています。omp で再ログインしてから再読み込みしてください",
+		KeyOMPPassLoginRejected:    "Stencil が omp pass のログインを拒否しました。omp で再ログインしてください",
+		KeyOMPPassNoSubscription:   "この omp アカウントには有効な omp pass サブスクリプションがありません",
+		KeyOMPPassResetCredits:     "利用可能なリセット回数",
+		KeyOMPPassAccounts:         "ログイン済みアカウント数",
 		KeyQuotaOnlyOff:           "無効",
 		KeyQuotaOnlyRefreshing:    "クォータを読み込み中…",
 		KeyQuotaOnlyNoData:        "クォータのデータはまだありません",
@@ -196,7 +280,19 @@ var quotaOnlyTables = map[Language]map[Key]string{
 		KeyDroidNoSubscription:    "У этого аккаунта Factory нет активной подписки",
 		KeyDroidStandard:          "Standard",
 		KeyDroidExtraUsage:        "Баланс доп. использования",
-		KeyDroidSpeedInfo:         "Для Droid скорость вывода рассчитывается как отношение выходных токенов сессии к активному времени ассистента и поэтому включает ожидание первого токена.",
+		KeyDroidSpeedInfo:          "Для Droid скорость вывода рассчитывается как отношение выходных токенов сессии к активному времени ассистента и поэтому включает ожидание первого токена.",
+		KeyProviderOMPPass:         "omp pass",
+		KeyOMPPassEnable:           "Включить мониторинг квоты omp pass",
+		KeyOMPPassHint:             "Читает квоту omp pass через локальный omp CLI; сохранённые учётные данные не открываются и не изменяются.",
+		KeyOMPPassNotInstalled:     "omp не установлен",
+		KeyOMPPassInstallHint:      "Установите omp CLI и выполните /login stencil, чтобы видеть квоту omp pass.",
+		KeyOMPPassOpenInstallGuide: "Открыть руководство по установке omp",
+		KeyOMPPassNotLoggedIn:      "Вход в omp pass не выполнен",
+		KeyOMPPassLoginExpired:     "Срок входа в omp pass истёк или учётная запись отключена; войдите снова в omp и обновите данные",
+		KeyOMPPassLoginRejected:    "Stencil отклонил вход в omp pass; войдите снова в omp",
+		KeyOMPPassNoSubscription:   "У этого аккаунта omp нет активной подписки omp pass",
+		KeyOMPPassResetCredits:     "Доступные сбросы",
+		KeyOMPPassAccounts:         "Аккаунтов с входом",
 		KeyQuotaOnlyOff:           "Отключено",
 		KeyQuotaOnlyRefreshing:    "Чтение квоты…",
 		KeyQuotaOnlyNoData:        "Данных о квоте пока нет",
@@ -221,7 +317,19 @@ var quotaOnlyTables = map[Language]map[Key]string{
 		KeyDroidNoSubscription:    "Ce compte Factory n’a pas d’abonnement actif",
 		KeyDroidStandard:          "Standard",
 		KeyDroidExtraUsage:        "Solde d’usage supplémentaire",
-		KeyDroidSpeedInfo:         "Pour Droid, la vitesse de sortie correspond aux jetons produits par session divisés par le temps d’activité de l’assistant ; elle inclut donc l’attente du premier jeton.",
+		KeyDroidSpeedInfo:          "Pour Droid, la vitesse de sortie correspond aux jetons produits par session divisés par le temps d’activité de l’assistant ; elle inclut donc l’attente du premier jeton.",
+		KeyProviderOMPPass:         "omp pass",
+		KeyOMPPassEnable:           "Activer le suivi du quota omp pass",
+		KeyOMPPassHint:             "Lit le quota omp pass via la CLI locale omp, sans ouvrir ni modifier les identifiants enregistrés.",
+		KeyOMPPassNotInstalled:     "omp n’est pas installé",
+		KeyOMPPassInstallHint:      "Installez la CLI omp et connectez-vous avec /login stencil pour voir le quota omp pass.",
+		KeyOMPPassOpenInstallGuide: "Ouvrir le guide d’installation d’omp",
+		KeyOMPPassNotLoggedIn:      "Non connecté à omp pass",
+		KeyOMPPassLoginExpired:     "La connexion omp pass a expiré ou a été désactivée ; reconnectez-vous dans omp puis actualisez",
+		KeyOMPPassLoginRejected:    "Stencil a refusé la connexion omp pass ; reconnectez-vous dans omp",
+		KeyOMPPassNoSubscription:   "Ce compte omp n’a pas d’abonnement omp pass actif",
+		KeyOMPPassResetCredits:     "Crédits de réinitialisation",
+		KeyOMPPassAccounts:         "Comptes connectés",
 		KeyQuotaOnlyOff:           "Désactivé",
 		KeyQuotaOnlyRefreshing:    "Lecture du quota…",
 		KeyQuotaOnlyNoData:        "Aucune donnée de quota pour le moment",

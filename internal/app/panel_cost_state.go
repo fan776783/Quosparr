@@ -93,7 +93,7 @@ func activePanelAccount(s runway.Snapshot, p store.Provider) string {
 	switch p {
 	case store.ProviderCopilot:
 		return s.Copilot.IdentityID
-	case store.ProviderDroid:
+	case store.ProviderDroid, store.ProviderOMPPass:
 		return quotaOnlyState(s, p).Email
 	case store.ProviderGrok:
 		return s.Grok.Accounts.ActiveID

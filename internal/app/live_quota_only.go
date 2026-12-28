@@ -14,6 +14,7 @@ import (
 	"github.com/licoy/quosparr/internal/cachehit"
 	"github.com/licoy/quosparr/internal/droid"
 	"github.com/licoy/quosparr/internal/l10n"
+	"github.com/licoy/quosparr/internal/omppass"
 	"github.com/licoy/quosparr/internal/pricing"
 	"github.com/licoy/quosparr/internal/runway"
 	"github.com/licoy/quosparr/internal/speed"
@@ -28,7 +29,7 @@ const quotaOnlyBackoff = 5 * time.Minute
 // the last reading and returns a renderer of it that no later fetch changes;
 // the bridge serializes fetch and never holds its state lock across it.
 type quotaOnlySource interface {
-	fetch(ctx context.Context, now time.Time) (quotaOnlyRender, error)
+	fetch(ctx context.Context, force bool, now time.Time) (quotaOnlyRender, error)
 	// costDetail returns the last quota detail snapshot used to derive weekly
 	// cost cycles; never runs alongside fetch.
 	costDetail() any
@@ -110,6 +111,19 @@ func newDroidBridge(home string, prefs store.Preferences, langs []string) *quota
 	return b
 }
 
+func newOMPPassBridge(home string, prefs store.Preferences, langs []string) *quotaOnlyBridge {
+	b := newQuotaOnlyBridge(store.ProviderOMPPass, &ompPassSource{client: omppass.NewClient(home)}, prefs, langs)
+	b.sessionsDir = omppass.SessionsDir(home)
+	return b
+}
+
+func (b *quotaOnlyBridge) sessionClientName() string {
+	if b.provider == store.ProviderOMPPass {
+		return omppass.SessionClientName
+	}
+	return droid.SessionClientName
+}
+
 func (b *quotaOnlyBridge) State(time.Time) runway.QuotaOnlyState {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -149,7 +163,7 @@ func (b *quotaOnlyBridge) Refresh(ctx context.Context, force bool) error {
 		b.refreshMu.Unlock()
 		return nil
 	}
-	render, err := b.src.fetch(ctx, b.now())
+	render, err := b.src.fetch(ctx, force, b.now())
 	detail := b.src.costDetail()
 	b.refreshMu.Unlock()
 
@@ -159,7 +173,7 @@ func (b *quotaOnlyBridge) Refresh(ctx context.Context, force bool) error {
 		b.mu.Unlock()
 		return nil
 	}
-	if errors.Is(err, droid.ErrRateLimited) {
+	if errors.Is(err, droid.ErrRateLimited) || errors.Is(err, omppass.ErrRateLimited) {
 		b.retryAt = b.now().Add(quotaOnlyBackoff)
 	} else if err == nil {
 		b.retryAt = time.Time{}
@@ -287,12 +301,18 @@ func (b *quotaOnlyBridge) scanSpeedCache(ctx context.Context, w usage.Window, no
 	if b.cacheScanner != nil {
 		return b.cacheScanner(ctx, w, now)
 	}
+	if b.provider == store.ProviderOMPPass {
+		return (omppass.SessionScanner{Dir: b.sessionsDir}).ScanCache(ctx, w, now)
+	}
 	return (droid.SessionScanner{Dir: b.sessionsDir}).ScanCache(ctx, w, now)
 }
 
 func (b *quotaOnlyBridge) scanSpeedSessions(ctx context.Context, now time.Time) ([]speed.Session, error) {
 	if b.speedScanner != nil {
 		return b.speedScanner(ctx, now)
+	}
+	if b.provider == store.ProviderOMPPass {
+		return (omppass.SessionScanner{Dir: b.sessionsDir}).ScanSpeed(ctx, now)
 	}
 	return (droid.SessionScanner{Dir: b.sessionsDir}).ScanSpeed(ctx, now)
 }
@@ -418,12 +438,13 @@ func (b *quotaOnlyBridge) scanCost(ctx context.Context, force bool) error {
 	}
 	var costSummary *usage.Summary
 	effectiveRange := costRange
+	clientName := b.sessionClientName()
 	if hasCostWin {
-		s := usage.SummarizePricedEvents(events, costWindow, time.Local, droid.SessionClientName, ver, now)
+		s := usage.SummarizePricedEvents(events, costWindow, time.Local, clientName, ver, now)
 		costSummary = &s
 	}
 	if costRange == store.CostRangeToday && (costSummary == nil || !costSummary.IsDisplayableCost()) && fallbackCurrent {
-		fs := usage.SummarizePricedEvents(events, fallbackWindow, time.Local, droid.SessionClientName, ver, now)
+		fs := usage.SummarizePricedEvents(events, fallbackWindow, time.Local, clientName, ver, now)
 		if fs.IsDisplayableCost() {
 			costSummary = &fs
 			effectiveRange = store.CostRangeCurrent
@@ -484,8 +505,12 @@ func quotaOnlyCostWindowKey(r store.CostRange, w usage.Window, ok bool) string {
 
 func quotaOnlyWindowTargets(provider store.Provider, meters []runway.Meter, detail any, now time.Time) (targets []quotaOnlyWindowTarget, earliest time.Time, ok bool) {
 	var droidLimits *droid.Limits
-	if provider == store.ProviderDroid {
+	var ompPassLimits *omppass.Limits
+	switch provider {
+	case store.ProviderDroid:
 		droidLimits, _ = detail.(*droid.Limits)
+	case store.ProviderOMPPass:
+		ompPassLimits, _ = detail.(*omppass.Limits)
 	}
 	for _, m := range meters {
 		if m.Source != runway.SourceStandard || m.WindowMinutes <= 0 || !m.HasReset() {
@@ -502,6 +527,11 @@ func quotaOnlyWindowTargets(provider store.Provider, meters []runway.Meter, deta
 				target.usedPercentExact = w.UsedPercent
 				target.hasExactPercent = true
 			}
+		} else if ompPassLimits != nil {
+			if w := ompPassStandardWindow(*ompPassLimits, m.WindowMinutes); w != nil {
+				target.usedPercentExact = w.UsedPercent
+				target.hasExactPercent = true
+			}
 		}
 		targets = append(targets, target)
 		if start.Before(now) && (earliest.IsZero() || start.Before(earliest)) {
@@ -512,6 +542,18 @@ func quotaOnlyWindowTargets(provider store.Provider, meters []runway.Meter, deta
 		return nil, time.Time{}, false
 	}
 	return targets, earliest, true
+}
+
+func ompPassStandardWindow(l omppass.Limits, windowMinutes int) *omppass.Window {
+	switch windowMinutes {
+	case runway.FiveHourMinutes:
+		return l.FiveHour
+	case runway.WeeklyMinutes:
+		return l.Weekly
+	case runway.MonthlyMinutes:
+		return l.Monthly
+	}
+	return nil
 }
 
 func droidStandardWindow(p droid.Pool, windowMinutes int) *droid.Window {
@@ -592,6 +634,13 @@ func (b *quotaOnlyBridge) scanCostEvents(ctx context.Context, w usage.Window, no
 	if snapFn == nil {
 		snapFn = b.pricingSnapshot
 	}
+	if b.provider == store.ProviderOMPPass {
+		return (omppass.SessionScanner{
+			Dir:             b.sessionsDir,
+			Location:        time.Local,
+			PricingSnapshot: snapFn,
+		}).ScanEvents(ctx, w, now)
+	}
 	return (droid.SessionScanner{
 		Dir:             b.sessionsDir,
 		Location:        time.Local,
@@ -608,7 +657,14 @@ func (b *quotaOnlyBridge) scanCostWindow(ctx context.Context, w usage.Window, no
 		if err != nil {
 			return usage.Summary{}, err
 		}
-		return usage.SummarizePricedEvents(events, w, time.Local, droid.SessionClientName, ver, now), nil
+		return usage.SummarizePricedEvents(events, w, time.Local, b.sessionClientName(), ver, now), nil
+	}
+	if b.provider == store.ProviderOMPPass {
+		return (omppass.SessionScanner{
+			Dir:             b.sessionsDir,
+			Location:        time.Local,
+			PricingSnapshot: snapFn,
+		}).ScanCost(ctx, w, now)
 	}
 	return (droid.SessionScanner{
 		Dir:             b.sessionsDir,
@@ -652,9 +708,14 @@ func quotaOnlyCostWindow(provider store.Provider, r store.CostRange, detail any,
 		return usage.ThisMonth(now, time.Local).Window
 	}
 	var resetAt time.Time
-	if provider == store.ProviderDroid {
+	switch provider {
+	case store.ProviderDroid:
 		if limits, ok := detail.(*droid.Limits); ok && limits != nil && limits.Standard.Weekly != nil {
 			resetAt = limits.Standard.Weekly.EndsAt
+		}
+	case store.ProviderOMPPass:
+		if limits, ok := detail.(*omppass.Limits); ok && limits != nil && limits.Weekly != nil {
+			resetAt = limits.Weekly.EndsAt
 		}
 	}
 	if !resetAt.IsZero() && resetAt.After(now) {
@@ -778,7 +839,7 @@ type droidSource struct {
 	err    error
 }
 
-func (s *droidSource) fetch(ctx context.Context, now time.Time) (quotaOnlyRender, error) {
+func (s *droidSource) fetch(ctx context.Context, _ bool, now time.Time) (quotaOnlyRender, error) {
 	err := s.read(ctx, now)
 	view := *s
 	return view.state, err
@@ -883,6 +944,119 @@ func droidPoolMeters(lc l10n.Localizer, pool string, p droid.Pool, source runway
 		window := runway.MeterWindow{UsedPercent: int(math.Round(w.window.UsedPercent)), WindowMinutes: w.minutes, ResetsAt: w.window.EndsAt}
 		title := pool + " · " + runway.ShortWindowTitle(lc, w.minutes)
 		meters = append(meters, runway.NewMeter(title, window, now, runway.DefaultMarkers(), source))
+	}
+	return meters
+}
+
+// ompPassSource reads omp pass quota via the local omp CLI.
+type ompPassSource struct {
+	client omppass.Client
+	limits *omppass.Limits
+	err    error
+}
+
+func (s *ompPassSource) fetch(ctx context.Context, force bool, now time.Time) (quotaOnlyRender, error) {
+	err := s.read(ctx, force, now)
+	view := *s
+	return view.state, err
+}
+
+func (s *ompPassSource) costDetail() any {
+	if s.limits == nil {
+		return nil
+	}
+	cp := *s.limits
+	return &cp
+}
+
+func (s *ompPassSource) reset() { s.limits, s.err = nil, nil }
+
+func (s *ompPassSource) read(ctx context.Context, force bool, now time.Time) error {
+	limits, err := s.client.Fetch(ctx, force, now)
+	if err != nil {
+		if ctx.Err() == nil {
+			if errors.Is(err, omppass.ErrNotInstalled) || errors.Is(err, omppass.ErrNotLoggedIn) || errors.Is(err, omppass.ErrNoSubscription) {
+				s.limits = nil
+			}
+			s.err = err
+		}
+		return err
+	}
+	s.limits = &limits
+	if ctx.Err() == nil {
+		s.err = nil
+	}
+	return nil
+}
+
+func (s ompPassSource) state(lc l10n.Localizer) runway.QuotaOnlyState {
+	st := runway.QuotaOnlyState{Availability: runway.QuotaOnlyLoading}
+	st.Availability, st.LastError = ompPassAvailability(lc, s.err, s.limits != nil)
+	if s.limits == nil {
+		return st
+	}
+	l := *s.limits
+	st.Email = l.Email
+	if st.Email == "" {
+		st.Email = l.AccountID
+	}
+	st.UpdatedAt = l.UpdatedAt
+	st.Plan = l.Plan
+	st.Meters = ompPassMeters(lc, l)
+	if st.Plan != "" {
+		st.Details = append(st.Details, runway.DetailLine{Title: lc.Text(l10n.KeyPlan), Value: st.Plan})
+	}
+	if l.ResetCreditsAvailable > 0 {
+		st.Details = append(st.Details, runway.DetailLine{
+			Title: lc.Text(l10n.KeyOMPPassResetCredits),
+			Value: strconv.Itoa(l.ResetCreditsAvailable),
+		})
+	}
+	if l.AccountCount > 1 {
+		st.Details = append(st.Details, runway.DetailLine{
+			Title: lc.Text(l10n.KeyOMPPassAccounts),
+			Value: strconv.Itoa(l.AccountCount),
+		})
+	}
+	return st
+}
+
+func ompPassAvailability(lc l10n.Localizer, err error, reading bool) (runway.QuotaOnlyAvailability, string) {
+	switch {
+	case err == nil && reading:
+		return runway.QuotaOnlyReady, ""
+	case err == nil:
+		return runway.QuotaOnlyLoading, ""
+	case errors.Is(err, omppass.ErrNotInstalled):
+		return runway.QuotaOnlyNotInstalled, lc.Text(l10n.KeyOMPPassNotInstalled)
+	case errors.Is(err, omppass.ErrNotLoggedIn):
+		return runway.QuotaOnlyNotLoggedIn, lc.Text(l10n.KeyOMPPassNotLoggedIn)
+	case errors.Is(err, omppass.ErrLoginExpired):
+		return runway.QuotaOnlyReauthRequired, lc.Text(l10n.KeyOMPPassLoginExpired)
+	case errors.Is(err, omppass.ErrUnauthorized):
+		return runway.QuotaOnlyReauthRequired, lc.Text(l10n.KeyOMPPassLoginRejected)
+	case errors.Is(err, omppass.ErrNoSubscription):
+		return runway.QuotaOnlyNoSubscription, lc.Text(l10n.KeyOMPPassNoSubscription)
+	case errors.Is(err, omppass.ErrRateLimited):
+		return runway.QuotaOnlyRateLimited, lc.Text(l10n.KeyQuotaOnlyRateLimited)
+	case errors.Is(err, omppass.ErrBadResponse):
+		return runway.QuotaOnlyFailed, lc.Text(l10n.KeyQuotaOnlyParseFailed)
+	}
+	return runway.QuotaOnlyFailed, lc.Text(l10n.KeyQuotaOnlyRefreshFailed)
+}
+
+func ompPassMeters(lc l10n.Localizer, l omppass.Limits) []runway.Meter {
+	var meters []runway.Meter
+	for _, w := range []struct {
+		window  *omppass.Window
+		minutes int
+	}{{l.FiveHour, runway.FiveHourMinutes}, {l.Weekly, runway.WeeklyMinutes}, {l.Monthly, runway.MonthlyMinutes}} {
+		if w.window == nil {
+			continue
+		}
+		window := runway.MeterWindow{UsedPercent: int(math.Round(w.window.UsedPercent)), WindowMinutes: w.minutes, ResetsAt: w.window.EndsAt}
+		title := runway.ShortWindowTitle(lc, w.minutes)
+		meters = append(meters, runway.NewMeter(title, window, l.UpdatedAt, runway.DefaultMarkers(), runway.SourceStandard))
 	}
 	return meters
 }

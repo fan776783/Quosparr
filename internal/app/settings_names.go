@@ -14,6 +14,8 @@ func providerKey(v store.Provider) l10n.Key {
 		return l10n.KeyProviderCopilot
 	case store.ProviderDroid:
 		return l10n.KeyProviderDroid
+	case store.ProviderOMPPass:
+		return l10n.KeyProviderOMPPass
 	case store.ProviderGrok:
 		return l10n.KeyProviderGrok
 	case store.ProviderClaude:

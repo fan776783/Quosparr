@@ -510,8 +510,8 @@ func (s *Service) refreshPanelLocal() {
 	if p.SelectedProvider.QuotaOnly() {
 		if (p.ShowsCostSummary || p.ShowsSpeedAnalysis) && p.MonitoringEnabled(p.SelectedProvider) {
 			switch p.SelectedProvider {
-			case store.ProviderDroid:
-				s.RefreshQuotaOnlyLocal(store.ProviderDroid)
+			case store.ProviderDroid, store.ProviderOMPPass:
+				s.RefreshQuotaOnlyLocal(p.SelectedProvider)
 			case store.ProviderCopilot:
 				s.RefreshCopilotLocal()
 			}

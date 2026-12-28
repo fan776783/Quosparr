@@ -18,17 +18,19 @@ import (
 type forkRuntime struct {
 	copilotB *copilotBridge
 	droidB   *quotaOnlyBridge
+	ompPassB *quotaOnlyBridge
 }
 
 func newForkRuntime(home, _ string, prefs store.Preferences, langs []string) forkRuntime {
 	return forkRuntime{
 		copilotB: newCopilotBridge(home, prefs, langs),
 		droidB:   newDroidBridge(home, prefs, langs),
+		ompPassB: newOMPPassBridge(home, prefs, langs),
 	}
 }
 
 func (f forkRuntime) providers() runway.ForkProviders {
-	return runway.ForkProviders{Copilot: f.copilotB, Droid: f.droidB}
+	return runway.ForkProviders{Copilot: f.copilotB, Droid: f.droidB, OMPPass: f.ompPassB}
 }
 
 func (f forkRuntime) setPricingSnapshot(fn func() pricing.Snapshot) {
@@ -37,6 +39,9 @@ func (f forkRuntime) setPricingSnapshot(fn func() pricing.Snapshot) {
 	}
 	if f.droidB != nil {
 		f.droidB.pricingSnapshot = fn
+	}
+	if f.ompPassB != nil {
+		f.ompPassB.pricingSnapshot = fn
 	}
 }
 
@@ -51,6 +56,12 @@ func (rt *liveApp) quotaOnlyPricesChanged() {
 		rt.droidB.invalidateCost()
 		if rt.svc != nil {
 			rt.svc.RefreshQuotaOnlyLocal(store.ProviderDroid)
+		}
+	}
+	if rt.ompPassB != nil {
+		rt.ompPassB.invalidateCost()
+		if rt.svc != nil {
+			rt.svc.RefreshQuotaOnlyLocal(store.ProviderOMPPass)
 		}
 	}
 }
@@ -70,6 +81,11 @@ func (rt *liveApp) setForkPreferences(p store.Preferences) {
 	if rt.droidB != nil {
 		if rt.droidB.applyPreferences(p, rt.langs) && p.SelectedProvider == store.ProviderDroid && p.ShowsCostSummary && p.MonitoringEnabled(store.ProviderDroid) && rt.svc != nil {
 			rt.svc.RefreshQuotaOnlyLocal(store.ProviderDroid)
+		}
+	}
+	if rt.ompPassB != nil {
+		if rt.ompPassB.applyPreferences(p, rt.langs) && p.SelectedProvider == store.ProviderOMPPass && p.ShowsCostSummary && p.MonitoringEnabled(store.ProviderOMPPass) && rt.svc != nil {
+			rt.svc.RefreshQuotaOnlyLocal(store.ProviderOMPPass)
 		}
 	}
 }
@@ -132,8 +148,8 @@ func (rt *liveApp) queryForkCache(ctx context.Context, provider store.Provider, 
 			return cachehit.Report{}, err
 		}
 		return b.scanCache(ctx, window, now)
-	case store.ProviderDroid:
-		b := rt.droidB
+	case store.ProviderDroid, store.ProviderOMPPass:
+		b := rt.quotaOnlyBridge(provider)
 		if b == nil {
 			return cachehit.Report{}, errDetailUnavailable
 		}
@@ -157,6 +173,16 @@ func (rt *liveApp) queryForkCache(ctx context.Context, provider store.Provider, 
 	default:
 		return cachehit.Report{}, errInvalidCacheProvider
 	}
+}
+
+func (rt *liveApp) quotaOnlyBridge(provider store.Provider) *quotaOnlyBridge {
+	switch provider {
+	case store.ProviderDroid:
+		return rt.droidB
+	case store.ProviderOMPPass:
+		return rt.ompPassB
+	}
+	return nil
 }
 
 func (rt *liveApp) queryForkDetailCost(ctx context.Context, provider store.Provider, q CostQuery) (result usage.Summary, err error) {
@@ -187,8 +213,8 @@ func (rt *liveApp) queryForkDetailCost(ctx context.Context, provider store.Provi
 			return usage.Summary{}, errInvalidCostRange
 		}
 		return b.scanCostWindow(ctx, window, now, nil)
-	case store.ProviderDroid:
-		return rt.queryQuotaOnlyDetailCost(ctx, store.ProviderDroid, rt.droidB, q)
+	case store.ProviderDroid, store.ProviderOMPPass:
+		return rt.queryQuotaOnlyDetailCost(ctx, provider, rt.quotaOnlyBridge(provider), q)
 	default:
 		return usage.Summary{}, errDetailUnavailable
 	}
@@ -223,12 +249,13 @@ func refreshForkSection(s *runway.Service, sec runway.Section) bool {
 		case runway.SectionAPICost, runway.SectionSpeed:
 			s.RefreshCopilotLocal()
 		}
-	case store.ProviderDroid:
+	case store.ProviderDroid, store.ProviderOMPPass:
+		p := s.Preferences().SelectedProvider
 		switch sec {
 		case runway.SectionQuota:
-			s.RefreshQuotaOnly(store.ProviderDroid, true)
+			s.RefreshQuotaOnly(p, true)
 		case runway.SectionAPICost, runway.SectionSpeed:
-			s.RefreshQuotaOnlyLocal(store.ProviderDroid)
+			s.RefreshQuotaOnlyLocal(p)
 		}
 	default:
 		return false

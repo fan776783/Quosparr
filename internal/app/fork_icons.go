@@ -11,7 +11,11 @@ var copilotProviderSVG []byte
 //go:embed assets/providers/droid.svg
 var droidProviderSVG []byte
 
+//go:embed assets/providers/omppass.svg
+var ompPassProviderSVG []byte
+
 var (
 	copilotProviderIcon = ui.MustParseSVG(copilotProviderSVG)
 	droidProviderIcon   = ui.MustParseSVG(droidProviderSVG)
+	ompPassProviderIcon = ui.MustParseSVG(ompPassProviderSVG)
 )

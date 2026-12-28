@@ -4,7 +4,7 @@
 
 ## 与上游的差异
 
-- 多 Agent 额度监控：Copilot、Droid（含本地会话的缓存命中分析、API 等价成本与模型速度分析）
+- 多 Agent 额度监控：Copilot、Droid、omp pass（含本地会话的缓存命中分析、API 等价成本与模型速度分析）
 - 更新源：`mygo.json` 的 `updates.github` 为 `fan776783/Quosparr`，`updates.publicKey` 为 fork 自有公钥；`internal/app/update.go` 的 Releases 链接同步指向 fork
 - 版本号：`<上游版本>-fork.<序号>`，如上游 `1.7.3` 对应 `1.7.3-fork.1`，同一上游版本上的后续发布递增序号
 - 发布：Fork Sync 发布 macOS arm64 与 Windows x64 正式包到同一个 fork Release；`Scripts/fork-release.sh` 保留本机 macOS 发布入口（设为 latest）；fork 仓库停用了 `Release Draft`、`Website` 与重复占满 macOS 队列的上游 `CI` workflow，由 `Fork Checks`（`ubuntu-latest`）执行 fork 专项检查，`Fork Sync` 在发布前运行完整 `Scripts/check-go-release.sh`

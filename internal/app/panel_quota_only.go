@@ -16,26 +16,66 @@ import (
 	"github.com/licoy/quosparr/internal/usage/decimal"
 )
 
-// Install guide of Droid.
-const droidInstallGuideURL = "https://docs.factory.ai/cli/getting-started/overview"
+// Install guides of quota-only providers.
+const (
+	droidInstallGuideURL   = "https://docs.factory.ai/cli/getting-started/overview"
+	ompPassInstallGuideURL = "https://github.com/can1357/oh-my-pi"
+)
 
-// SetQuotaOnlyMonitoring turns Droid monitoring on or off.
+// SetQuotaOnlyMonitoring turns Droid or omp pass monitoring on or off.
 func (s *Settings) SetQuotaOnlyMonitoring(provider store.Provider, on bool) bool {
 	return s.Update(func(p *store.Preferences) {
-		if provider == store.ProviderDroid {
+		switch provider {
+		case store.ProviderDroid:
 			p.DroidMonitoringEnabled = on
+		case store.ProviderOMPPass:
+			p.OMPPassMonitoringEnabled = on
 		}
 	})
 }
 
-// quotaOnlyState is the state of Droid in the snapshot.
-func quotaOnlyState(snap runway.Snapshot, _ store.Provider) runway.QuotaOnlyState {
+// quotaOnlyState is the state of a quota-only provider in the snapshot.
+func quotaOnlyState(snap runway.Snapshot, p store.Provider) runway.QuotaOnlyState {
+	if p == store.ProviderOMPPass {
+		return snap.OMPPass
+	}
 	return snap.Droid
 }
 
-func quotaOnlyEnableKey(_ store.Provider) l10n.Key { return l10n.KeyDroidEnable }
+func quotaOnlyEnableKey(p store.Provider) l10n.Key {
+	if p == store.ProviderOMPPass {
+		return l10n.KeyOMPPassEnable
+	}
+	return l10n.KeyDroidEnable
+}
 
-func quotaOnlyHintKey(_ store.Provider) l10n.Key { return l10n.KeyDroidHint }
+func quotaOnlyHintKey(p store.Provider) l10n.Key {
+	if p == store.ProviderOMPPass {
+		return l10n.KeyOMPPassHint
+	}
+	return l10n.KeyDroidHint
+}
+
+func quotaOnlyInstallHintKey(p store.Provider) l10n.Key {
+	if p == store.ProviderOMPPass {
+		return l10n.KeyOMPPassInstallHint
+	}
+	return l10n.KeyDroidInstallHint
+}
+
+func quotaOnlyOpenGuideKey(p store.Provider) l10n.Key {
+	if p == store.ProviderOMPPass {
+		return l10n.KeyOMPPassOpenInstallGuide
+	}
+	return l10n.KeyDroidOpenInstallGuide
+}
+
+func quotaOnlyInstallGuideURL(p store.Provider) string {
+	if p == store.ProviderOMPPass {
+		return ompPassInstallGuideURL
+	}
+	return droidInstallGuideURL
+}
 
 func quotaLineRow(c *ui.Context, line runway.DetailLine) {
 	ui.Row(c).Gap(8).Children(func() {
@@ -161,8 +201,8 @@ func forkProviderView(l l10n.Localizer, snap runway.Snapshot, displayRange store
 	switch snap.Provider {
 	case store.ProviderCopilot:
 		return build(snap.Copilot.Meters, snap.Copilot.Cost, snap.Copilot.CostRange, snap.Copilot.Speed, snap.Copilot.SpeedError), true
-	case store.ProviderDroid:
-		q := snap.Droid
+	case store.ProviderDroid, store.ProviderOMPPass:
+		q := quotaOnlyState(snap, snap.Provider)
 		return build(q.Meters, q.Cost, q.CostRange, q.Speed, q.SpeedError), true
 	}
 	return runway.CodexView{}, false
@@ -249,7 +289,7 @@ func forkRefreshEverything(a *App, acts PanelActions) bool {
 }
 
 func forkSyncsCacheSummary(p store.Provider) bool {
-	return !p.QuotaOnly() || p == store.ProviderCopilot || p == store.ProviderDroid
+	return !p.QuotaOnly() || p == store.ProviderCopilot || p == store.ProviderDroid || p == store.ProviderOMPPass
 }
 
 // panelForkSpeed draws the speed analysis summary of Copilot or Droid.
@@ -290,8 +330,9 @@ func (a *App) forkDetailBody(c *ui.Context, l l10n.Localizer, prefs store.Prefer
 	switch p {
 	case store.ProviderCopilot:
 		r, errTx, cache = snap.Copilot.Speed, snap.Copilot.SpeedError, snap.Copilot.SpeedSessionCache
-	case store.ProviderDroid:
-		r, errTx, cache = snap.Droid.Speed, snap.Droid.SpeedError, snap.Droid.SpeedSessionCache
+	case store.ProviderDroid, store.ProviderOMPPass:
+		q := quotaOnlyState(snap, p)
+		r, errTx, cache = q.Speed, q.SpeedError, q.SpeedSessionCache
 	default:
 		return false
 	}
@@ -541,16 +582,16 @@ func quotaOnlyEmptyState(c *ui.Context, l l10n.Localizer, p store.Provider, q ru
 		if q.Availability != runway.QuotaOnlyNotInstalled && q.Availability != runway.QuotaOnlyNotLoggedIn {
 			return
 		}
-		if linkButton(c, l.Text(l10n.KeyDroidOpenInstallGuide)).Clicked() {
-			c.OpenURL(droidInstallGuideURL)
+		if linkButton(c, l.Text(quotaOnlyOpenGuideKey(p))).Clicked() {
+			c.OpenURL(quotaOnlyInstallGuideURL(p))
 		}
 	})
 }
 
-func quotaOnlyEmptyCopy(l l10n.Localizer, _ store.Provider, q runway.QuotaOnlyState) (title, detail string, icon *ui.SVG, tint func(*ui.Theme) ui.Color) {
+func quotaOnlyEmptyCopy(l l10n.Localizer, p store.Provider, q runway.QuotaOnlyState) (title, detail string, icon *ui.SVG, tint func(*ui.Theme) ui.Color) {
 	secondary := func(t *ui.Theme) ui.Color { return inkSecondary(t) }
 	warn := func(t *ui.Theme) ui.Color { return sys(t, sysOrange) }
-	hint := l.Text(l10n.KeyDroidInstallHint)
+	hint := l.Text(quotaOnlyInstallHintKey(p))
 	switch q.Availability {
 	case runway.QuotaOnlyLoading:
 		return l.Text(l10n.KeyQuotaOnlyRefreshing), "", icRefresh, secondary
@@ -608,7 +649,12 @@ func quotaOnlyIdentity(prefs store.Preferences, q runway.QuotaOnlyState) string 
 	return accountPrivate(prefs.AccountPrivacyModeEnabled, name)
 }
 
-func quotaOnlySignedOutKey(_ store.Provider) l10n.Key { return l10n.KeyDroidNotLoggedIn }
+func quotaOnlySignedOutKey(p store.Provider) l10n.Key {
+	if p == store.ProviderOMPPass {
+		return l10n.KeyOMPPassNotLoggedIn
+	}
+	return l10n.KeyDroidNotLoggedIn
+}
 
 // quotaOnlyIdentityRow shows the account and the plan, like Copilot's row:
 // there is no account library behind it.
@@ -648,18 +694,26 @@ func providerTabLabelsSelected(l l10n.Localizer, providers []store.Provider, sel
 	return labels
 }
 
-// Droid follows Copilot in the account tabs.
-func quotaOnlyAccountKind(_ store.Provider) int {
+// Droid and omp pass follow Copilot in the account tabs.
+func quotaOnlyAccountKind(p store.Provider) int {
+	if p == store.ProviderOMPPass {
+		return len(store.Providers()) + 2
+	}
 	return len(store.Providers()) + 1
 }
 
-// renderQuotaOnlyAccountsPage is the Droid account tab: the monitoring switch
-// and the current login, read-only.
+// renderQuotaOnlyAccountsPage renders the Droid or omp pass account tab: the
+// monitoring switch and the current login, read-only.
 func renderQuotaOnlyAccountsPage(c *ui.Context, u *settingsUI, f *accountForm, rt *liveApp) bool {
-	if f.kind != quotaOnlyAccountKind(store.ProviderDroid) {
+	var p store.Provider
+	switch f.kind {
+	case quotaOnlyAccountKind(store.ProviderDroid):
+		p = store.ProviderDroid
+	case quotaOnlyAccountKind(store.ProviderOMPPass):
+		p = store.ProviderOMPPass
+	default:
 		return false
 	}
-	p := store.ProviderDroid
 	s, prefs, l := u.s, u.s.Prefs(), u.L()
 	q := quotaOnlyState(rt.svc.Snapshot(), p)
 	settingsGroup(c, l.Text(providerKey(p)), "", nil, func(row rowFunc) {

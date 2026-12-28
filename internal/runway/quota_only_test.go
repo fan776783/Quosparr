@@ -108,3 +108,36 @@ func TestQuotaOnlyMonitoringOffNeverReads(t *testing.T) {
 		t.Fatalf("disabled status cell %+v", got)
 	}
 }
+
+func TestOMPPassProviderRefreshesAndShows(t *testing.T) {
+	f := newFake(t)
+	o := &fakeQuotaOnly{state: QuotaOnlyState{Availability: QuotaOnlyReady, Plan: "Max",
+		Meters: []Meter{{WindowMinutes: FiveHourMinutes, Source: SourceStandard, RemainingPercent: 91}}}}
+	s, _ := newService(t, f, func(opts *Options) {
+		opts.OMPPass = o
+		opts.Preferences.SelectedProvider = store.ProviderOMPPass
+		opts.Preferences.OMPPassMonitoringEnabled = true
+	})
+	wait(t, s.Refresh(usage.RefreshForce))
+	settle(t, s)
+	if got := o.calls(); len(got) != 1 || got[0] {
+		t.Fatalf("omppass full refresh calls %v", got)
+	}
+	snap := s.Snapshot()
+	if snap.OMPPass.Plan != "Max" {
+		t.Fatalf("snapshot omppass %+v", snap.OMPPass)
+	}
+	if c := snap.StatusBar.Components; len(c) != 1 || c[0].Provider != store.ProviderOMPPass || c[0].Cells[0].Remaining != 91 {
+		t.Fatalf("status bar %+v", c)
+	}
+	wait(t, s.RefreshQuotaOnly(store.ProviderOMPPass, true))
+	if got := o.calls(); len(got) != 2 || !got[1] {
+		t.Fatalf("section refresh calls %v", got)
+	}
+	ws := s.WidgetSnapshot(f.clk.Now())
+	for _, p := range ws.Providers {
+		if string(p.Provider) == string(store.ProviderOMPPass) {
+			t.Fatalf("quota-only provider in widgets: %+v", p)
+		}
+	}
+}
